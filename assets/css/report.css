@@ -763,11 +763,11 @@
       background: rgba(255, 255, 255, 0.06);
     }
 
-    .hash-cell-wrapper code {
-      word-break: break-all;
-      overflow-wrap: anywhere;
+    /* Allow long non-hash paths/tokens in wide multi-column tables to wrap cleanly */
+    .table-wide td code {
       white-space: normal;
-      max-width: 320px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     /* 2-Column Metadata / Hash / Telemetry Tables */
@@ -1056,13 +1056,18 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       width: 100%;
+      min-width: 240px;
       flex-wrap: nowrap;
     }
 
-    .hash-cell-wrapper code {
-      word-break: break-all;
+    .hash-cell-wrapper code,
+    .table-wide .hash-cell-wrapper code {
+      white-space: nowrap;
+      word-break: normal;
+      overflow-wrap: normal;
+      max-width: none;
       color: #8DCAFE;
       background: rgba(0, 82, 255, 0.08);
       border: 1px solid rgba(0, 82, 255, 0.2);
@@ -1072,8 +1077,7 @@
       font-size: 12px;
       cursor: pointer;
       transition: all 0.2s ease;
-      flex: 1;
-      min-width: 0;
+      flex: 0 1 auto;
     }
 
     .hash-cell-wrapper code:hover {
@@ -1089,9 +1093,16 @@
       font-size: 11px;
     }
 
-    .tlsh-code, .ssdeep-code {
+    .hash-cell-wrapper code.tlsh-code,
+    .hash-cell-wrapper code.ssdeep-code,
+    .tlsh-code,
+    .ssdeep-code {
       font-size: 11px !important;
+      white-space: normal;
       word-break: break-all;
+      overflow-wrap: anywhere;
+      min-width: 260px;
+      max-width: 520px;
       display: inline-block;
     }
 
@@ -1700,12 +1711,16 @@
       .hash-cell-wrapper {
         flex-wrap: wrap;
         gap: 6px;
+        min-width: 220px;
       }
-      .hash-cell-wrapper code {
+      .hash-cell-wrapper code,
+      .table-wide .hash-cell-wrapper code {
         font-size: 10.5px;
         padding: 3px 6px;
         width: 100%;
+        white-space: normal;
         word-break: break-all;
+        overflow-wrap: anywhere;
       }
       .hash-cell-wrapper .btn-copy {
         width: 100%;
