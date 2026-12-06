@@ -755,8 +755,8 @@
     th code,
     td code {
       word-break: normal;
-      overflow-wrap: normal;
-      white-space: nowrap;
+      overflow-wrap: break-word;
+      white-space: normal;
       font-size: 12.5px;
       padding: 2px 6px;
       border-radius: 4px;
@@ -777,10 +777,12 @@
 
     .table-metadata th:first-child,
     .table-metadata td:first-child {
-      width: 220px;
+      width: 230px;
       min-width: 170px;
-      max-width: 280px;
-      white-space: nowrap;
+      max-width: 300px;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
       color: var(--text-white, #FFFFFF);
       font-weight: 600;
       border-right: 1px solid rgba(255, 255, 255, 0.04);
@@ -790,6 +792,7 @@
     .table-metadata td:last-child {
       width: auto;
       min-width: 280px;
+      overflow-wrap: anywhere;
     }
 
     /* 3-Column Tables (e.g. Index | Identifier | Description) */
@@ -799,24 +802,29 @@
 
     .table-three-col th:first-child,
     .table-three-col td:first-child {
-      width: 120px;
-      min-width: 100px;
-      white-space: nowrap;
+      width: 150px;
+      min-width: 110px;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
       border-right: 1px solid rgba(255, 255, 255, 0.03);
     }
 
     .table-three-col th:nth-child(2),
     .table-three-col td:nth-child(2) {
-      width: 180px;
-      min-width: 140px;
-      white-space: nowrap;
+      width: 200px;
+      min-width: 150px;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: break-word;
       color: var(--text-white, #FFFFFF);
       border-right: 1px solid rgba(255, 255, 255, 0.03);
     }
 
     .table-three-col th:last-child,
     .table-three-col td:last-child {
-      min-width: 280px;
+      min-width: 260px;
+      overflow-wrap: break-word;
     }
 
     /* 4+ Column Tables (Wide Data Tables) */
@@ -872,7 +880,14 @@
     .table-sections td {
       font-family: var(--font-mono, 'JetBrains Mono', monospace);
       font-size: 12.5px;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: break-word;
+    }
+
+    .table-sections td:last-child {
+      font-family: var(--font-sans, 'Inter', sans-serif);
+      font-size: 13.5px;
+      min-width: 240px;
     }
 
     .code-box {
@@ -1698,27 +1713,36 @@
       .table-metadata {
         min-width: 0;
         width: 100%;
+        table-layout: fixed;
       }
       .table-metadata th:first-child,
       .table-metadata td:first-child {
-        width: 36%;
-        min-width: 110px;
+        width: 38%;
+        min-width: 0;
         max-width: none;
         white-space: normal;
         word-break: normal;
         overflow-wrap: break-word;
         font-size: 12px;
-        padding: 10px 12px;
+        padding: 10px 10px;
       }
       .table-metadata th:last-child,
       .table-metadata td:last-child {
-        width: 64%;
+        width: 62%;
         min-width: 0;
-        padding: 10px 12px;
+        padding: 10px 10px;
         font-size: 12.5px;
         overflow-wrap: anywhere;
       }
-      .table-metadata td code {
+      .data-table td code {
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+      }
+      .table-three-col th:first-child,
+      .table-three-col td:first-child,
+      .table-three-col th:nth-child(2),
+      .table-three-col td:nth-child(2) {
         white-space: normal;
         word-break: break-word;
         overflow-wrap: anywhere;
@@ -1731,6 +1755,7 @@
       .table-metadata .hash-cell-wrapper {
         min-width: 0;
       }
+      .data-table .hash-cell-wrapper code,
       .hash-cell-wrapper code,
       .table-wide .hash-cell-wrapper code {
         font-size: 10.5px;
@@ -1881,20 +1906,20 @@
       .table-metadata th:first-child,
       .table-metadata td:first-child {
         width: 38%;
-        min-width: 96px;
+        min-width: 0;
         max-width: none;
         white-space: normal;
         word-break: normal;
         overflow-wrap: break-word;
         font-size: 11.5px;
-        padding: 8px 10px;
+        padding: 8px 8px;
       }
       .table-metadata th:last-child,
       .table-metadata td:last-child {
         width: 62%;
         min-width: 0;
         font-size: 12px;
-        padding: 8px 10px;
+        padding: 8px 8px;
       }
     }
     

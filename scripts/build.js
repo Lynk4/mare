@@ -29,7 +29,19 @@ function saveBuildCache(cache) {
   } catch (e) {}
 }
 
-const BUILD_GENERATOR_VERSION = 'v2.8-umami-analytics';
+function getAssetHash(relPath) {
+  try {
+    const abs = path.join(ROOT_DIR, relPath);
+    if (fs.existsSync(abs)) {
+      return crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex').slice(0, 8);
+    }
+  } catch (e) {}
+  return '1';
+}
+
+const REPORT_CSS_VERSION = getAssetHash('assets/css/report.css');
+const PORTAL_CSS_VERSION = getAssetHash('assets/css/portal.css');
+const BUILD_GENERATOR_VERSION = `v2.9-table-layout-${REPORT_CSS_VERSION}`;
 
 function getAnalyticsScriptTag() {
   const configPath = path.join(ROOT_DIR, 'config', 'analytics.json');
@@ -1941,7 +1953,7 @@ function buildReportPage(r) {
     const header0 = allHeaders[0] || '';
     const header1 = allHeaders[1] || '';
     const isMetadataTable = isTwoCol && (
-      (header0.includes('property') || header0.includes('attribute') || header0.includes('parameter') || header0 === 'field' || header0 === 'key' || header0.includes('file name')) &&
+      (header0.includes('property') || header0.includes('attribute') || header0.includes('parameter') || header0 === 'field' || header0 === 'key' || header0 === 'category' || header0.includes('file name')) &&
       (header1.includes('value') || header1.includes('telemetry') || header1.includes('detail') || header1.includes('sha256') || header1.includes('hash'))
     );
     const isMitreTable = allHeaders.some(h => h.includes('tactic')) && allHeaders.some(h => h.includes('technique'));
@@ -2529,7 +2541,7 @@ function buildReportPage(r) {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../assets/css/report.css">
+  <link rel="stylesheet" href="../assets/css/report.css?v=${REPORT_CSS_VERSION}">
 ${getAnalyticsScriptTag()}</head>
 <body>
 
@@ -3226,7 +3238,7 @@ function buildPortalIndex(allReports) {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/portal.css">
+  <link rel="stylesheet" href="assets/css/portal.css?v=${PORTAL_CSS_VERSION}">
 ${getAnalyticsScriptTag()}</head>
 <body>
 
