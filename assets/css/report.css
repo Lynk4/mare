@@ -1695,23 +1695,41 @@
         font-size: 13px;
         word-break: normal;
       }
+      .table-metadata {
+        min-width: 0;
+        width: 100%;
+      }
       .table-metadata th:first-child,
       .table-metadata td:first-child {
-        width: 140px;
-        min-width: 125px;
-        white-space: nowrap;
+        width: 36%;
+        min-width: 110px;
+        max-width: none;
+        white-space: normal;
+        word-break: normal;
+        overflow-wrap: break-word;
         font-size: 12px;
         padding: 10px 12px;
       }
       .table-metadata th:last-child,
       .table-metadata td:last-child {
+        width: 64%;
+        min-width: 0;
         padding: 10px 12px;
         font-size: 12.5px;
+        overflow-wrap: anywhere;
+      }
+      .table-metadata td code {
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
       }
       .hash-cell-wrapper {
         flex-wrap: wrap;
         gap: 6px;
         min-width: 220px;
+      }
+      .table-metadata .hash-cell-wrapper {
+        min-width: 0;
       }
       .hash-cell-wrapper code,
       .table-wide .hash-cell-wrapper code {
@@ -1862,11 +1880,21 @@
       }
       .table-metadata th:first-child,
       .table-metadata td:first-child {
-        width: 85px;
-        min-width: 75px;
-        max-width: 95px;
-        font-size: 11px;
-        padding: 6px 6px;
+        width: 38%;
+        min-width: 96px;
+        max-width: none;
+        white-space: normal;
+        word-break: normal;
+        overflow-wrap: break-word;
+        font-size: 11.5px;
+        padding: 8px 10px;
+      }
+      .table-metadata th:last-child,
+      .table-metadata td:last-child {
+        width: 62%;
+        min-width: 0;
+        font-size: 12px;
+        padding: 8px 10px;
       }
     }
     
