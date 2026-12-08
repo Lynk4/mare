@@ -125,123 +125,173 @@ function extractAllData() {
         localPath: `../${id}/index.html`
       };
 
-      // Index Actor
-      if (actor && actor !== 'Unattributed Threat Cluster') {
-        if (!actorsMap.has(actor)) {
-          actorsMap.set(actor, {
-            name: actor,
+      function ensureActorRecord(actorName, entryFamily, entryCampaign, entrySeverity) {
+        if (!actorName || actorName === 'Unattributed Threat Cluster') return null;
+        if (!actorsMap.has(actorName)) {
+          actorsMap.set(actorName, {
+            name: actorName,
             aliases: [...actorAliases],
             motivation,
             targetSectors: new Set(targetSectors),
             targetGeo: new Set(targetGeo),
-            campaigns: new Set([campaign]),
-            families: new Set([family]),
+            campaigns: new Set([entryCampaign || campaign]),
+            families: new Set([entryFamily || family]),
             indicatorCount: 0,
             c2Count: 0,
-            severity: severity === 'Critical' ? 'Critical' : 'High'
+            severity: (entrySeverity || severity) === 'Critical' ? 'Critical' : 'High'
           });
         }
-        const aRecord = actorsMap.get(actor);
+        const aRecord = actorsMap.get(actorName);
         actorAliases.forEach(al => aRecord.aliases.includes(al) || aRecord.aliases.push(al));
         targetSectors.forEach(ts => aRecord.targetSectors.add(ts));
         targetGeo.forEach(tg => aRecord.targetGeo.add(tg));
-        aRecord.campaigns.add(campaign);
-        aRecord.families.add(family);
+        aRecord.campaigns.add(entryCampaign || campaign);
+        aRecord.families.add(entryFamily || family);
+        return aRecord;
       }
+
+      const seenPerReport = new Set();
+
+      function inferIndicatorType(val, declaredType) {
+        if (declaredType) {
+          const upper = String(declaredType).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+          if (upper === 'SHA256') return 'SHA-256';
+          if (upper === 'SHA1') return 'SHA-1';
+          if (upper === 'IPV4') return 'IPv4';
+          if (upper === 'DOMAIN') return 'Domain';
+          if (upper === 'URL') return 'URL';
+          if (upper === 'IMPHASH') return 'IMPHASH';
+          if (upper === 'MD5') return 'MD5';
+          return declaredType;
+        }
+        const s = String(val).trim();
+        if (/^[a-fA-F0-9]{64}$/.test(s)) return 'SHA-256';
+        if (/^[a-fA-F0-9]{40}$/.test(s)) return 'SHA-1';
+        if (/^[a-fA-F0-9]{32}$/.test(s)) return 'MD5';
+        if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) return 'IPv4';
+        if (/^(?:https?|hxxps?|wss?):\/\//i.test(s)) return 'URL';
+        return 'Domain';
+      }
+
+      function addNormalizedIndicator(val, normType, role, overrides = {}) {
+        const cleanVal = String(val || '').trim();
+        if (!cleanVal) return;
+        const dedupeKey = `${normType}:${cleanVal}`;
+        if (seenPerReport.has(dedupeKey)) return;
+        seenPerReport.add(dedupeKey);
+
+        const itemFamily = overrides.family || family;
+        const itemActor = overrides.actor || actor;
+        const itemCampaign = overrides.campaign || campaign;
+        const itemSeverity = overrides.severity || severity;
+        const itemDelivery = overrides.delivery || common.delivery;
+        const itemKillChain = overrides.killChain || determineKillChain(normType, role, {
+          ...meta,
+          delivery: itemDelivery
+        });
+
+        indicators.push({
+          id: `ind-${indicators.length + 1}`,
+          indicator: cleanVal,
+          type: normType,
+          role,
+          killChain: itemKillChain,
+          ...common,
+          family: itemFamily,
+          actor: itemActor,
+          campaign: itemCampaign,
+          severity: itemSeverity,
+          delivery: itemDelivery
+        });
+
+        const aRec = ensureActorRecord(itemActor, itemFamily, itemCampaign, itemSeverity);
+        if (aRec) {
+          aRec.indicatorCount++;
+          if (normType === 'IPv4' || normType === 'Domain' || normType === 'URL') {
+            aRec.c2Count++;
+          }
+        }
+      }
+
+      function addC2Observables(rawUrl, overrides = {}) {
+        const raw = String(rawUrl || '').trim();
+        if (!raw) return;
+        const ipMatch = raw.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/);
+        if (ipMatch) {
+          addNormalizedIndicator(ipMatch[1], 'IPv4', overrides.ipRole || 'Command & Control Host', {
+            ...overrides,
+            killChain: 'Command & Control'
+          });
+        }
+        const domMatch = raw.match(/(?:https?|hxxps?|wss?):\/\/([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?::\d+)?/i);
+        if (domMatch && !domMatch[1].match(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)) {
+          addNormalizedIndicator(domMatch[1].toLowerCase(), 'Domain', overrides.domainRole || 'C2 Domain Infrastructure', {
+            ...overrides,
+            killChain: 'Command & Control'
+          });
+        }
+        if (/^(?:https?|hxxps?|wss?):\/\//i.test(raw)) {
+          addNormalizedIndicator(raw.replace(/^hxxp/i, 'http'), 'URL', overrides.urlRole || overrides.role || 'C2 Callback Endpoint', {
+            ...overrides,
+            killChain: 'Command & Control'
+          });
+        }
+      }
+
+      // Index primary report actor
+      ensureActorRecord(actor, family, campaign, severity);
 
       // 1. Primary Hash
       if (meta.hashVal && meta.hashVal.length >= 32 && !meta.hashVal.includes('Telemetry')) {
-        const rawType = (meta.hashType || (meta.hashVal.length === 64 ? 'SHA-256' : 'MD5')).toUpperCase().replace(/[^A-Z0-9-]/g, '');
-        const normType = rawType === 'SHA256' ? 'SHA-256' : rawType;
+        const normType = inferIndicatorType(meta.hashVal, meta.hashType);
         const role = meta.classification || 'Payload / Executable Binary';
-        indicators.push({
-          id: `ind-${indicators.length + 1}`,
-          indicator: meta.hashVal.toLowerCase().trim(),
-          type: normType,
-          role,
-          killChain: determineKillChain(normType, role, meta),
-          ...common
-        });
-        if (actorsMap.has(actor)) actorsMap.get(actor).indicatorCount++;
+        addNormalizedIndicator(meta.hashVal.toLowerCase().trim(), normType, role);
       }
 
       // 2. Secondary Hash
       if (meta.secondaryHash && meta.secondaryHash.length >= 32) {
-        const sType = (meta.secondaryHashType || (meta.secondaryHash.length === 64 ? 'SHA-256' : 'MD5')).toUpperCase().replace(/[^A-Z0-9-]/g, '');
-        const normType = sType === 'SHA256' ? 'SHA-256' : sType;
-        const role = 'Secondary Stage Artifact';
-        indicators.push({
-          id: `ind-${indicators.length + 1}`,
-          indicator: meta.secondaryHash.toLowerCase().trim(),
-          type: normType,
-          role,
-          killChain: determineKillChain(normType, role, meta),
-          ...common
-        });
-        if (actorsMap.has(actor)) actorsMap.get(actor).indicatorCount++;
+        const normType = inferIndicatorType(meta.secondaryHash, meta.secondaryHashType);
+        addNormalizedIndicator(meta.secondaryHash.toLowerCase().trim(), normType, 'Secondary Stage Artifact');
       }
 
       // 3. Imphash
       if (meta.imphash && meta.imphash.length === 32) {
-        const role = 'PE Import Hash Fingerprint';
-        indicators.push({
-          id: `ind-${indicators.length + 1}`,
-          indicator: meta.imphash.toLowerCase().trim(),
-          type: 'IMPHASH',
-          role,
-          killChain: 'Defense Evasion & Fingerprinting',
-          ...common
+        addNormalizedIndicator(meta.imphash.toLowerCase().trim(), 'IMPHASH', 'PE Import Hash Fingerprint', {
+          killChain: 'Defense Evasion & Fingerprinting'
         });
-        if (actorsMap.has(actor)) actorsMap.get(actor).indicatorCount++;
       }
 
       // 4. C2 Infrastructure
       if (meta.c2Url) {
-        const raw = meta.c2Url.trim();
-        const ipMatch = raw.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/);
-        if (ipMatch) {
-          indicators.push({
-            id: `ind-${indicators.length + 1}`,
-            indicator: ipMatch[1],
-            type: 'IPv4',
-            role: 'Command & Control Host',
-            killChain: 'Command & Control',
-            ...common
-          });
-          if (actorsMap.has(actor)) {
-            actorsMap.get(actor).indicatorCount++;
-            actorsMap.get(actor).c2Count++;
+        addC2Observables(meta.c2Url);
+      }
+
+      // 5. Optional multi-indicator / multi-family observables list
+      if (Array.isArray(meta.indicators)) {
+        meta.indicators.forEach(entry => {
+          if (!entry || !entry.indicator) return;
+          const rawVal = String(entry.indicator).trim();
+          const normType = inferIndicatorType(rawVal, entry.type);
+          const overrides = {
+            family: entry.family || family,
+            actor: entry.actor || actor,
+            campaign: entry.campaign || campaign,
+            severity: entry.severity || severity,
+            delivery: entry.delivery || common.delivery,
+            killChain: entry.killChain,
+            role: entry.role
+          };
+
+          if (normType === 'URL' && !entry.skipNetworkExtract) {
+            addC2Observables(rawVal, overrides);
+          } else {
+            const normVal = (normType === 'SHA-256' || normType === 'SHA-1' || normType === 'MD5' || normType === 'IMPHASH' || normType === 'Domain')
+              ? rawVal.toLowerCase()
+              : rawVal;
+            const role = entry.role || (normType === 'IPv4' || normType === 'Domain' ? 'Command & Control Host' : 'Verified Binary Artifact');
+            addNormalizedIndicator(normVal, normType, role, overrides);
           }
-        }
-        const domMatch = raw.match(/https?:\/\/([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?::\d+)?/);
-        if (domMatch && !domMatch[1].match(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)) {
-          indicators.push({
-            id: `ind-${indicators.length + 1}`,
-            indicator: domMatch[1],
-            type: 'Domain',
-            role: 'C2 Domain Infrastructure',
-            killChain: 'Command & Control',
-            ...common
-          });
-          if (actorsMap.has(actor)) {
-            actorsMap.get(actor).indicatorCount++;
-            actorsMap.get(actor).c2Count++;
-          }
-        }
-        if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('hxxp')) {
-          indicators.push({
-            id: `ind-${indicators.length + 1}`,
-            indicator: raw.replace(/^hxxp/i, 'http'),
-            type: 'URL',
-            role: 'C2 Callback Endpoint',
-            killChain: 'Command & Control',
-            ...common
-          });
-          if (actorsMap.has(actor)) {
-            actorsMap.get(actor).indicatorCount++;
-            actorsMap.get(actor).c2Count++;
-          }
-        }
+        });
       }
     });
   });
