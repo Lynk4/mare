@@ -3435,6 +3435,7 @@ function buildPortalIndex(allReports) {
   <meta name="keywords" content="malware analysis, reverse engineering, threat intelligence, Mach-O, PE internals, ELF rootkit, IoC feed, YARA rules, macOS malware, Windows malware, Linux malware">
   <meta name="author" content="${AUTHOR_NAME}">
   <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="google-site-verification" content="sYuHYmI2E5rNYn10kadjsHOu5FM0ArGD6NLONtXLViQ" />
   <link rel="canonical" href="${portalCanonical}">
   <link rel="alternate" type="application/rss+xml" title="MARE Research RSS Feed" href="${SITE_URL}/feed.xml">
   <meta property="og:site_name" content="MARE — Malware Analysis &amp; Reverse Engineering">
