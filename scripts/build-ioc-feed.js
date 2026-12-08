@@ -21,6 +21,29 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+function getAnalyticsScriptTag() {
+  const configPath = path.join(ROOT_DIR, 'config', 'analytics.json');
+  let config = {
+    scriptUrl: 'https://cloud.umami.is/script.js',
+    websiteId: '23cce8d6-8705-4e5e-80a3-daa752d9a1df',
+    domains: 'lynk4.github.io'
+  };
+  if (fs.existsSync(configPath)) {
+    try {
+      config = { ...config, ...JSON.parse(fs.readFileSync(configPath, 'utf8')) };
+    } catch (e) {}
+  }
+  const scriptUrl = process.env.UMAMI_SCRIPT_URL || config.scriptUrl;
+  const websiteId = process.env.UMAMI_WEBSITE_ID || config.websiteId;
+  const domains = process.env.UMAMI_DOMAINS || config.domains;
+
+  if (scriptUrl && websiteId) {
+    const domainsAttr = domains ? ` data-domains="${escapeHtml(domains)}"` : '';
+    return `  <script defer src="${escapeHtml(scriptUrl)}" data-website-id="${escapeHtml(websiteId)}"${domainsAttr}></script>\n`;
+  }
+  return '';
+}
+
 function determineKillChain(type, role, meta) {
   if (type === 'IPv4' || type === 'Domain' || type === 'URL') {
     return 'Command & Control';
@@ -323,6 +346,44 @@ function buildFeeds() {
 
   const indicatorsJsonString = JSON.stringify(indicators).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   const actorsJsonString = JSON.stringify(actors).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const feedCanonical = 'https://lynk4.github.io/mare/ioc-feed/index.html';
+  const feedDesc = `Interactive threat intelligence explorer and curated IoC feed featuring ${total} verified malware hashes, C2 endpoints, and ${actors.length} tracked threat actors from MARE reverse engineering reports.`;
+  const feedJsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Dataset',
+        name: 'MARE Unified Cyber Threat Intelligence & IoC Feed',
+        description: feedDesc,
+        url: feedCanonical,
+        license: 'https://creativecommons.org/licenses/by/4.0/',
+        creator: {
+          '@type': 'Person',
+          name: 'Chandra Kant Bauri',
+          url: 'https://github.com/Lynk4'
+        },
+        distribution: [
+          {
+            '@type': 'DataDownload',
+            encodingFormat: 'application/json',
+            contentUrl: 'https://lynk4.github.io/mare/feed/iocs.json'
+          },
+          {
+            '@type': 'DataDownload',
+            encodingFormat: 'text/csv',
+            contentUrl: 'https://lynk4.github.io/mare/feed/iocs.csv'
+          }
+        ]
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'MARE Home', item: 'https://lynk4.github.io/mare/' },
+          { '@type': 'ListItem', position: 2, name: 'Threat Intelligence Feed', item: feedCanonical }
+        ]
+      }
+    ]
+  }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -330,8 +391,25 @@ function buildFeeds() {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Unified Cyber Threat Intelligence &amp; Attribution Feed — MARE</title>
+  <meta name="description" content="${escapeHtml(feedDesc)}">
+  <meta name="keywords" content="threat intelligence feed, IoC feed, malware hashes, SHA-256, C2 infrastructure, threat actors, APT, MARE">
+  <meta name="author" content="Chandra Kant Bauri">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="${feedCanonical}">
+  <meta property="og:site_name" content="MARE — Malware Analysis &amp; Reverse Engineering">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Unified Cyber Threat Intelligence &amp; Attribution Feed — MARE">
+  <meta property="og:description" content="${escapeHtml(feedDesc)}">
+  <meta property="og:url" content="${feedCanonical}">
+  <meta property="og:image" content="https://lynk4.github.io/mare/assets/home/card-threatintel.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:creator" content="@c_kant_">
+  <meta name="twitter:title" content="MARE Threat Intelligence &amp; IoC Feed">
+  <meta name="twitter:description" content="${escapeHtml(feedDesc)}">
+  <meta name="twitter:image" content="https://lynk4.github.io/mare/assets/home/card-threatintel.webp">
+  <script type="application/ld+json">${feedJsonLd}</script>
   <link rel="icon" type="image/png" href="../assets/home/mare-logo.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
+${getAnalyticsScriptTag()}  <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>

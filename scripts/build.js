@@ -39,9 +39,83 @@ function getAssetHash(relPath) {
   return '1';
 }
 
+const SITE_URL = 'https://lynk4.github.io/mare';
 const REPORT_CSS_VERSION = getAssetHash('assets/css/report.css');
 const PORTAL_CSS_VERSION = getAssetHash('assets/css/portal.css');
-const BUILD_GENERATOR_VERSION = `v2.9-table-layout-${REPORT_CSS_VERSION}`;
+const BUILD_GENERATOR_VERSION = `v2.10-seo-pack-${REPORT_CSS_VERSION}`;
+
+function toIsoDate(dateStr) {
+  const fallbackNow = new Date();
+  const fmtLocal = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  if (!dateStr) return fmtLocal(fallbackNow);
+  const parsed = new Date(dateStr);
+  if (isNaN(parsed.getTime())) return fmtLocal(fallbackNow);
+  return fmtLocal(parsed);
+}
+
+function truncateSeoText(text, maxLen = 158) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 3);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > 80 ? sliced.slice(0, lastSpace) : sliced) + '...';
+}
+
+function safeJsonLd(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
+function resolveReportOgImage(r) {
+  let img = r.firstImage || r.thumbnail || r.image;
+  if (img) {
+    if (img.startsWith('http://') || img.startsWith('https://')) {
+      return img;
+    }
+    const webpCandidate = img.replace(/\.(png|jpe?g)$/i, '.webp');
+    const targetWebp = path.join(REPORTS_DIR, r.id, decodeURIComponent(webpCandidate));
+    if (fs.existsSync(targetWebp)) {
+      img = webpCandidate;
+    }
+    return `${SITE_URL}/${r.id}/${img}`;
+  }
+  return `${SITE_URL}/assets/home/re-battlestation-2.webp`;
+}
+
+function getReportKeywords(r) {
+  const raw = [
+    r.family,
+    r.os ? `${r.os} malware` : '',
+    r.category,
+    r.classification,
+    r.actor,
+    r.campaign,
+    (r.hashVal && /^[a-fA-F0-9]{32,64}$/.test(r.hashVal)) ? r.hashVal : '',
+    'Malware Analysis',
+    'Reverse Engineering',
+    'Threat Intelligence'
+  ];
+  return Array.from(new Set(raw.map(v => String(v || '').trim()).filter(Boolean)));
+}
+
+function getRelatedReports(r, allReports, limit = 4) {
+  if (!Array.isArray(allReports) || allReports.length <= 1) return [];
+  return allReports
+    .filter(other => other.id !== r.id)
+    .map(other => {
+      let score = 0;
+      if (other.os === r.os) score += 3;
+      if (other.category === r.category) score += 2;
+      if (r.actor && other.actor && other.actor === r.actor) score += 4;
+      if (r.family && other.family && other.family.split(' ')[0] === r.family.split(' ')[0]) score += 2;
+      return { other, score, time: new Date(other.date).getTime() || 0 };
+    })
+    .sort((a, b) => (b.score - a.score) || (b.time - a.time))
+    .slice(0, limit)
+    .map(x => x.other);
+}
 
 function getAnalyticsScriptTag() {
   const configPath = path.join(ROOT_DIR, 'config', 'analytics.json');
@@ -1761,7 +1835,7 @@ function copyGlobalAssets() {
   });
 }
 
-function buildReportPage(r) {
+function buildReportPage(r, allReports = []) {
   const reportDir = path.join(REPORTS_DIR, r.id);
   const imagesDir = path.join(reportDir, 'images');
 
@@ -2530,6 +2604,74 @@ function buildReportPage(r) {
 
   const hashLabel = r.hashType === 'SHA-256' ? 'Sample SHA-256' : (r.hashType === 'MD5' ? 'Sample MD5' : 'Sample Hash');
   const fullHash = r.hashVal;
+  const canonicalUrl = `${SITE_URL}/${r.id}/index.html`;
+  const seoDesc = truncateSeoText(r.lead || r.subtitle || `Technical malware analysis and reverse engineering teardown of ${r.family || r.title}.`, 158);
+  const seoKeywords = getReportKeywords(r);
+  const ogImage = resolveReportOgImage(r);
+  const isoPubDate = toIsoDate(r.date);
+  const relatedReports = getRelatedReports(r, allReports, 4);
+  const relatedHtml = relatedReports.length > 0 ? `
+        <div class="related-investigations" aria-label="Related Malware Investigations">
+          <div class="related-investigations-header">
+            <h2 class="related-investigations-title" style="border-left:none;padding-left:0;margin:0;">Related Investigations</h2>
+            <a href="../index.html" class="related-all-link">View all investigations &rarr;</a>
+          </div>
+          <div class="related-grid">
+            ${relatedReports.map(rel => `
+            <a href="../${escapeHtml(rel.id)}/index.html" class="related-card">
+              <div class="related-card-meta">
+                <span class="related-card-os">${escapeHtml(rel.os)}</span>
+                <span>&bull;</span>
+                <span>${escapeHtml(rel.readTime || '15 min read')}</span>
+              </div>
+              <div class="related-card-title">${escapeHtml(rel.title)}</div>
+            </a>`).join('')}
+          </div>
+        </div>` : '';
+
+  const reportJsonLd = safeJsonLd({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'TechArticle',
+        headline: r.title,
+        description: seoDesc,
+        image: ogImage,
+        datePublished: isoPubDate,
+        dateModified: isoPubDate,
+        articleSection: r.category,
+        keywords: seoKeywords.join(', '),
+        inLanguage: 'en',
+        author: {
+          '@type': 'Person',
+          name: AUTHOR_NAME,
+          url: 'https://github.com/Lynk4',
+          sameAs: ['https://github.com/Lynk4', 'https://x.com/c_kant_']
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'MARE — Malware Analysis & Reverse Engineering',
+          url: `${SITE_URL}/`,
+          logo: {
+            '@type': 'ImageObject',
+            url: `${SITE_URL}/assets/home/mare-logo.png`
+          }
+        },
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': canonicalUrl
+        }
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'MARE Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: `${r.os} Investigations`, item: `${SITE_URL}/?platform=${encodeURIComponent(r.os)}` },
+          { '@type': 'ListItem', position: 3, name: r.title, item: canonicalUrl }
+        ]
+      }
+    ]
+  });
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -2537,6 +2679,27 @@ function buildReportPage(r) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>${escapeHtml(r.title)} | ${AUTHOR_NAME}</title>
+  <meta name="description" content="${escapeHtml(seoDesc)}">
+  <meta name="keywords" content="${escapeHtml(seoKeywords.join(', '))}">
+  <meta name="author" content="${AUTHOR_NAME}">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+  <link rel="alternate" type="application/rss+xml" title="MARE Research RSS Feed" href="${SITE_URL}/feed.xml">
+  <meta property="og:site_name" content="MARE — Malware Analysis &amp; Reverse Engineering">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="${escapeHtml(r.title)}">
+  <meta property="og:description" content="${escapeHtml(seoDesc)}">
+  <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta property="og:image" content="${escapeHtml(ogImage)}">
+  <meta property="article:published_time" content="${escapeHtml(isoPubDate)}">
+  <meta property="article:author" content="${AUTHOR_NAME}">
+  <meta property="article:section" content="${escapeHtml(r.category)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:creator" content="@c_kant_">
+  <meta name="twitter:title" content="${escapeHtml(r.title)}">
+  <meta name="twitter:description" content="${escapeHtml(seoDesc)}">
+  <meta name="twitter:image" content="${escapeHtml(ogImage)}">
+  <script type="application/ld+json">${reportJsonLd}</script>
   <link rel="icon" type="image/png" href="../assets/home/mare-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2624,6 +2787,7 @@ ${getAnalyticsScriptTag()}</head>
         </div>
         ` : ''}
         ${bodyHtml}
+        ${relatedHtml}
       </div>
 
       <aside class="sidebar-sticky">
@@ -3227,6 +3391,39 @@ function buildPortalIndex(allReports) {
 
   // Sort order: display reports strictly by latest date descending
   const displayReports = allReports;
+  const portalCanonical = `${SITE_URL}/`;
+  const portalDesc = `Independent malware analysis, binary reverse engineering teardowns, YARA signatures, and verifiable threat intelligence across Windows, macOS, and Linux (${totalCount} technical reports).`;
+  const portalOgImg = `${SITE_URL}/assets/home/re-battlestation-2.webp`;
+  const portalJsonLd = safeJsonLd({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        name: 'MARE — Malware Analysis & Reverse Engineering',
+        alternateName: 'MARE Threat Research',
+        url: portalCanonical,
+        description: portalDesc,
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${SITE_URL}/?q={search_term_string}`,
+          'query-input': 'required name=search_term_string'
+        }
+      },
+      {
+        '@type': 'CollectionPage',
+        name: 'MARE Threat Research Portal',
+        url: portalCanonical,
+        description: portalDesc,
+        numberOfItems: totalCount,
+        author: {
+          '@type': 'Person',
+          name: AUTHOR_NAME,
+          url: 'https://github.com/Lynk4',
+          sameAs: ['https://github.com/Lynk4', 'https://x.com/c_kant_']
+        }
+      }
+    ]
+  });
 
   const portalHtml = `<!DOCTYPE html>
 <html lang="en">
@@ -3234,6 +3431,24 @@ function buildPortalIndex(allReports) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MARE — Malware Analysis &amp; Reverse Engineering</title>
+  <meta name="description" content="${escapeHtml(portalDesc)}">
+  <meta name="keywords" content="malware analysis, reverse engineering, threat intelligence, Mach-O, PE internals, ELF rootkit, IoC feed, YARA rules, macOS malware, Windows malware, Linux malware">
+  <meta name="author" content="${AUTHOR_NAME}">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="${portalCanonical}">
+  <link rel="alternate" type="application/rss+xml" title="MARE Research RSS Feed" href="${SITE_URL}/feed.xml">
+  <meta property="og:site_name" content="MARE — Malware Analysis &amp; Reverse Engineering">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MARE — Malware Analysis &amp; Reverse Engineering">
+  <meta property="og:description" content="${escapeHtml(portalDesc)}">
+  <meta property="og:url" content="${portalCanonical}">
+  <meta property="og:image" content="${portalOgImg}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:creator" content="@c_kant_">
+  <meta name="twitter:title" content="MARE — Malware Analysis &amp; Reverse Engineering">
+  <meta name="twitter:description" content="${escapeHtml(portalDesc)}">
+  <meta name="twitter:image" content="${portalOgImg}">
+  <script type="application/ld+json">${portalJsonLd}</script>
   <link rel="icon" type="image/png" href="assets/home/mare-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3556,6 +3771,24 @@ ${techniquesDropdownHtml}
       <div class="load-more-status" id="load-more-status">Showing ${Math.min(9, displayReports.length)} of ${displayReports.length} investigations</div>
     </div>
   </section>
+
+  <footer class="portal-footer">
+    <div class="portal-footer-top">
+      <div class="portal-footer-brand">MARE — Independent Threat Research by ${AUTHOR_NAME} (@Lynk4)</div>
+      <div class="portal-footer-links">
+        <a href="ioc-feed/index.html">Threat Intelligence Feed</a>
+        <a href="feed/iocs.json">IoC JSON</a>
+        <a href="feed.xml">RSS Feed</a>
+        <a href="sitemap.xml">Sitemap</a>
+      </div>
+    </div>
+    <details class="portal-archive-details">
+      <summary>Complete Research Archive (${displayReports.length} Investigations)</summary>
+      <div class="portal-archive-list">
+        ${displayReports.map(r => `<a href="${escapeHtml(r.id)}/index.html" title="${escapeHtml(r.title)}">[${escapeHtml(r.os)}] ${escapeHtml(r.title)}</a>`).join('\n        ')}
+      </div>
+    </details>
+  </footer>
 
   <script>
     const searchInput = document.getElementById('live-search');
@@ -3891,13 +4124,20 @@ ${techniquesDropdownHtml}
       }
     });
 
-    // Support URL param e.g. ?platform=Linux or ?category=Malware+Family+Analysis
+    // Support URL param e.g. ?platform=Linux or ?category=Malware+Family+Analysis or ?q=AMOS
     let hasUrlFilter = false;
     try {
       const urlParams = new URLSearchParams(window.location.search);
+      const qParam = urlParams.get('q');
       const p = urlParams.get('platform');
       const c = urlParams.get('category');
-      if (p) {
+      if (qParam && searchInput) {
+        searchInput.value = qParam;
+        searchQuery = qParam;
+        visibleLimit = INITIAL_PAGE_SIZE;
+        filterCards();
+        hasUrlFilter = true;
+      } else if (p) {
         selectFilter(p);
         hasUrlFilter = true;
       } else if (c) {
@@ -4011,21 +4251,22 @@ ${getCommandPaletteJs('')}
 
   fs.writeFileSync(path.join(REPORTS_DIR, 'index.html'), portalHtml, 'utf8');
 
-  // Generate SEO-friendly XML Sitemap
-  const siteUrl = 'https://lynk4.github.io/mare';
+  // Generate SEO-friendly XML Sitemap & robots.txt
+  const siteUrl = SITE_URL;
+  const todayIso = toIsoDate(null);
   const sitemapUrls = [
-    `  <url>\n    <loc>${siteUrl}/</loc>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+    `  <url>\n    <loc>${siteUrl}/</loc>\n    <lastmod>${todayIso}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+    `  <url>\n    <loc>${siteUrl}/ioc-feed/index.html</loc>\n    <lastmod>${todayIso}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.9</priority>\n  </url>`,
     ...allReports.map(r => {
-      let isoDate = new Date().toISOString().split('T')[0];
-      try {
-        const d = new Date(r.date);
-        if (!isNaN(d.getTime())) isoDate = d.toISOString().split('T')[0];
-      } catch (e) {}
+      const isoDate = toIsoDate(r.date);
       return `  <url>\n    <loc>${siteUrl}/${r.id}/index.html</loc>\n    <lastmod>${isoDate}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.8</priority>\n  </url>`;
     })
   ];
   const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapUrls.join('\n')}\n</urlset>\n`;
   fs.writeFileSync(path.join(REPORTS_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
+
+  const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`;
+  fs.writeFileSync(path.join(REPORTS_DIR, 'robots.txt'), robotsTxt, 'utf8');
 
   // Generate Autonomous RSS 2.0 Feed for threat researchers and aggregators
   const rssItems = allReports.slice(0, 30).map(r => {
@@ -4092,7 +4333,7 @@ allReports.forEach(r => {
     }
     cachedCount++;
   } else {
-    buildReportPage(r);
+    buildReportPage(r, allReports);
     buildCache[r.id] = {
       sourceHash,
       firstImage: r.firstImage || null,
