@@ -43,7 +43,7 @@ function getAssetHash(relPath) {
 const SITE_URL = 'https://lynk4.github.io/mare';
 const REPORT_CSS_VERSION = getAssetHash('assets/css/report.css');
 const PORTAL_CSS_VERSION = getAssetHash('assets/css/portal.css');
-const BUILD_GENERATOR_VERSION = `v2.11-articles-${REPORT_CSS_VERSION}`;
+const BUILD_GENERATOR_VERSION = `v2.11-articles-seo-${REPORT_CSS_VERSION}`;
 
 function toIsoDate(dateStr) {
   const fallbackNow = new Date();
@@ -86,9 +86,22 @@ function resolveReportOgImage(r) {
 }
 
 function getReportKeywords(r) {
+  if (r.track === 'article') {
+    const artRaw = [
+      r.category,
+      (r.os && r.os !== 'General') ? `${r.os} internals` : '',
+      (r.os && r.os !== 'General') ? r.os : '',
+      r.tools,
+      (r.hashVal && /^[a-fA-F0-9]{32,64}$/.test(r.hashVal)) ? r.hashVal : '',
+      'Reverse Engineering',
+      'Security Research',
+      'Technical Article'
+    ];
+    return Array.from(new Set(artRaw.map(v => String(v || '').trim()).filter(Boolean)));
+  }
   const raw = [
     r.family,
-    r.os ? `${r.os} malware` : '',
+    (r.os && r.os !== 'General') ? `${r.os} malware` : '',
     r.category,
     r.classification,
     r.actor,
