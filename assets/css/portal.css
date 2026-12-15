@@ -747,30 +747,6 @@
       background: #c3ff5c;
     }
 
-    .btn-cover-threat-feed {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      background: rgba(53, 229, 208, 0.08);
-      color: var(--neon-cyan);
-      border: 1px solid rgba(53, 229, 208, 0.45);
-      font-weight: 700;
-      font-size: 14px;
-      padding: 12px 22px;
-      border-radius: 8px;
-      text-decoration: none;
-      transition: all 0.25s ease;
-      box-shadow: 0 0 20px rgba(53, 229, 208, 0.15);
-    }
-
-    .btn-cover-threat-feed:hover {
-      transform: translateY(-2px);
-      background: var(--neon-cyan);
-      color: #0A0D14;
-      border-color: var(--neon-cyan);
-      box-shadow: 0 0 32px rgba(53, 229, 208, 0.55);
-    }
-
     /* Pure Text Borderless Floating Badge */
     .cover-borderless-badge {
       position: absolute;
@@ -1800,8 +1776,7 @@
         gap: 10px;
         margin-bottom: 22px;
       }
-      .btn-cover-explore,
-      .btn-cover-threat-feed {
+      .btn-cover-explore {
         width: 100%;
         justify-content: center;
         padding: 11px 20px;

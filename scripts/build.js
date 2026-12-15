@@ -3432,7 +3432,7 @@ function buildPortalIndex(allReports) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MARE — Malware Analysis &amp; Reverse Engineering</title>
   <meta name="description" content="${escapeHtml(portalDesc)}">
-  <meta name="keywords" content="malware analysis, reverse engineering, threat intelligence, Mach-O, PE internals, ELF rootkit, IoC feed, YARA rules, macOS malware, Windows malware, Linux malware">
+  <meta name="keywords" content="malware analysis, reverse engineering, threat intelligence, Mach-O, PE internals, ELF rootkit, YARA rules, macOS malware, Windows malware, Linux malware">
   <meta name="author" content="${AUTHOR_NAME}">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="google-site-verification" content="sYuHYmI2E5rNYn10kadjsHOu5FM0ArGD6NLONtXLViQ" />
@@ -3657,10 +3657,6 @@ ${techniquesDropdownHtml}
             <span>Explore ${totalCount} Investigations</span>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
           </a>
-          <a href="ioc-feed/index.html" class="btn-cover-threat-feed" title="Unified Threat Intelligence &amp; IoC Feed">
-            <span>Threat Intelligence Feed</span>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>
-          </a>
         </div>
 
         <div class="hero-stats-row">
@@ -3777,8 +3773,6 @@ ${techniquesDropdownHtml}
     <div class="portal-footer-top">
       <div class="portal-footer-brand">MARE — Independent Threat Research by ${AUTHOR_NAME} (@Lynk4)</div>
       <div class="portal-footer-links">
-        <a href="ioc-feed/index.html">Threat Intelligence Feed</a>
-        <a href="feed/iocs.json">IoC JSON</a>
         <a href="feed.xml">RSS Feed</a>
         <a href="sitemap.xml">Sitemap</a>
       </div>
@@ -4250,6 +4244,14 @@ ${getCommandPaletteJs('')}
 </html>
 `;
 
+  // Prune deprecated Threat Intelligence Feed directories if restored from build cache
+  ['ioc-feed', 'feed'].forEach(staleDir => {
+    const target = path.join(REPORTS_DIR, staleDir);
+    if (fs.existsSync(target)) {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  });
+
   fs.writeFileSync(path.join(REPORTS_DIR, 'index.html'), portalHtml, 'utf8');
 
   // Generate SEO-friendly XML Sitemap & robots.txt
@@ -4257,7 +4259,6 @@ ${getCommandPaletteJs('')}
   const todayIso = toIsoDate(null);
   const sitemapUrls = [
     `  <url>\n    <loc>${siteUrl}/</loc>\n    <lastmod>${todayIso}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`,
-    `  <url>\n    <loc>${siteUrl}/ioc-feed/index.html</loc>\n    <lastmod>${todayIso}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.9</priority>\n  </url>`,
     ...allReports.map(r => {
       const isoDate = toIsoDate(r.date);
       return `  <url>\n    <loc>${siteUrl}/${r.id}/index.html</loc>\n    <lastmod>${isoDate}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.8</priority>\n  </url>`;
