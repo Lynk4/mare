@@ -13,19 +13,28 @@ const readline = require('readline');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const ANALYSIS_DIR = path.join(ROOT_DIR, 'Malware Analysis');
+const ARTICLES_DIR = path.join(ROOT_DIR, 'Articles');
 
 const PLATFORMS = {
   1: 'Windows',
   2: 'macOS',
   3: 'Linux',
-  4: 'Cross-Platform'
+  4: 'Cross-Platform',
+  5: 'General'
 };
 
-const CATEGORIES = {
+const MALWARE_CATEGORIES = {
   1: 'Malware Family Analysis',
   2: 'Threat Intelligence & APTs',
-  3: 'Reverse Engineering Techniques',
-  4: 'Ransomware & Wipers'
+  3: 'Ransomware & Wipers'
+};
+
+const ARTICLE_TOPICS = {
+  1: 'Reverse Engineering Techniques',
+  2: 'OS Internals & Architecture',
+  3: 'Threat Hunting & Detection',
+  4: 'Vulnerability & Exploit Research',
+  5: 'Tooling & Automation'
 };
 
 function slugify(text) {
@@ -93,7 +102,7 @@ function promptAsync(rl, question, defaultVal = '') {
 }
 
 async function main() {
-  console.log('\n\x1b[1m\x1b[36m⚡ MARE — Technical Investigation Scaffolder\x1b[0m\n');
+  console.log('\n\x1b[1m\x1b[36mMARE -- Technical Investigation & Article Scaffolder\x1b[0m\n');
 
   const rl = readline.createInterface({
     input: process.stdin,
@@ -101,21 +110,127 @@ async function main() {
   });
 
   try {
-    // 1. Optional binary sample inspection
+    console.log('Select Content Stream:');
+    console.log('  1) Malware Analysis\n  2) Article (Techniques, Internals & Other)');
+    const streamChoice = await promptAsync(rl, 'Choice (1-2)', '1');
+    const isArticle = streamChoice === '2';
+    const dateStr = formatDate(new Date());
+
+    if (isArticle) {
+      const title = await promptAsync(rl, 'Article Title (e.g. Apple Silicon PAC Internals)');
+      const folderName = await promptAsync(rl, 'Folder Name', title || 'New Technical Article');
+      const slug = await promptAsync(rl, 'URL Slug', slugify(folderName));
+
+      console.log('\nSelect Topic / Category:');
+      console.log('  1) Reverse Engineering Techniques\n  2) OS Internals & Architecture\n  3) Threat Hunting & Detection\n  4) Vulnerability & Exploit Research\n  5) Tooling & Automation\n  6) Custom topic');
+      const topicChoice = await promptAsync(rl, 'Choice (1-6)', '2');
+      let category = ARTICLE_TOPICS[parseInt(topicChoice, 10)];
+      if (!category) {
+        category = await promptAsync(rl, 'Custom Topic / Category', 'Technical Articles');
+      }
+
+      console.log('\nSelect Platform / Scope:');
+      console.log('  1) Windows\n  2) macOS\n  3) Linux\n  4) Cross-Platform\n  5) General (OS-agnostic)');
+      const platChoice = await promptAsync(rl, 'Choice (1-5)', '5');
+      const platform = PLATFORMS[parseInt(platChoice, 10)] || 'General';
+
+      const tools = await promptAsync(rl, 'Tools / Stack (Optional, e.g. IDA Pro, lldb)', '');
+      const defaultSubtitle = `Technical deep dive and engineering notes on ${title || folderName}.`;
+      const subtitle = await promptAsync(rl, 'Synopsis (1-2 sentences for card & SEO)', defaultSubtitle);
+      const defaultNavTitle = (title || folderName).length <= 24 ? (title || folderName) : (title || folderName).slice(0, 22);
+      const navTitle = await promptAsync(rl, 'Short Navigation Label', defaultNavTitle);
+      const readTime = await promptAsync(rl, 'Estimated Read Time', '12 min read');
+
+      const targetDir = platform === 'General'
+        ? path.join(ARTICLES_DIR, folderName)
+        : path.join(ARTICLES_DIR, platform, folderName);
+      const imagesDir = path.join(targetDir, 'images');
+
+      if (fs.existsSync(targetDir)) {
+        console.log(`\n\x1b[31mError: Target directory already exists at ${targetDir}\x1b[0m\n`);
+        rl.close();
+        return;
+      }
+
+      fs.mkdirSync(imagesDir, { recursive: true });
+
+      const metaPayload = {
+        id: slug,
+        track: 'article',
+        title: title || folderName,
+        subtitle,
+        lead: subtitle,
+        category,
+        platform,
+        date: dateStr,
+        readTime,
+        featured: true,
+        navDropdown: 'articles',
+        navTitle
+      };
+      if (tools) metaPayload.tools = tools;
+
+      fs.writeFileSync(path.join(targetDir, 'meta.json'), JSON.stringify(metaPayload, null, 2) + '\n', 'utf8');
+
+      const articleReadme = `# ${title || folderName}
+
+---
+
+## Executive Summary
+
+${subtitle}
+
+---
+
+# Background & Core Concepts
+
+Technical context, architecture overview, and motivation.
+
+---
+
+# Deep Dive & Implementation
+
+Walkthrough of key internals, code paths, or engineering analysis.
+
+\`\`\`bash
+# Add commands or code examples here
+\`\`\`
+
+---
+
+# Practical Takeaways & Detection Notes
+
+Summary of key insights, references, and defensive/engineering takeaways.
+`;
+
+      fs.writeFileSync(path.join(targetDir, 'README.md'), articleReadme, 'utf8');
+
+      const relLocation = platform === 'General' ? `Articles/${folderName}` : `Articles/${platform}/${folderName}`;
+      console.log(`\n\x1b[32m\x1b[1m[OK] Successfully created new article:\x1b[0m`);
+      console.log(`  - Location: ${relLocation}`);
+      console.log(`  - Metadata: meta.json`);
+      console.log(`  - Article:  README.md`);
+      console.log(`  - Assets:   images/\n`);
+      console.log(`To validate, run: \x1b[36mnpm run lint\x1b[0m`);
+      console.log(`To build, run:    \x1b[36mnpm run build\x1b[0m\n`);
+      return;
+    }
+
+    // 1. Optional binary sample inspection for Malware Analysis
     const sampleInput = await promptAsync(rl, 'Local binary sample path (optional, press Enter to skip)');
     let sampleData = null;
     if (sampleInput) {
       const resolvedPath = path.resolve(process.cwd(), sampleInput);
       sampleData = inspectSampleFile(resolvedPath);
       if (sampleData) {
-        console.log(`\n\x1b[32m✓ Verified Sample on Disk:\x1b[0m`);
-        console.log(`  • Platform: ${sampleData.suggestedPlatform}`);
-        console.log(`  • Architecture: ${sampleData.arch}`);
-        console.log(`  • SHA-256: ${sampleData.sha256}`);
-        console.log(`  • MD5:     ${sampleData.md5}`);
-        console.log(`  • Size:    ${sampleData.sizeFormatted}\n`);
+        console.log(`\n\x1b[32m[OK] Verified Sample on Disk:\x1b[0m`);
+        console.log(`  - Platform: ${sampleData.suggestedPlatform}`);
+        console.log(`  - Architecture: ${sampleData.arch}`);
+        console.log(`  - SHA-256: ${sampleData.sha256}`);
+        console.log(`  - MD5:     ${sampleData.md5}`);
+        console.log(`  - Size:    ${sampleData.sizeFormatted}\n`);
       } else {
-        console.log(`\x1b[33m⚠ File not found or unreadable. Continuing manual entry.\x1b[0m\n`);
+        console.log(`\x1b[33m[WARN] File not found or unreadable. Continuing manual entry.\x1b[0m\n`);
       }
     }
 
@@ -138,9 +253,9 @@ async function main() {
     const slug = await promptAsync(rl, 'URL Slug', defaultSlug);
 
     console.log('\nSelect Category Taxonomy:');
-    console.log('  1) Malware Family Analysis\n  2) Threat Intelligence & APTs\n  3) Reverse Engineering Techniques\n  4) Ransomware & Wipers');
-    const catChoice = await promptAsync(rl, 'Choice (1-4)', '1');
-    const category = CATEGORIES[parseInt(catChoice, 10)] || 'Malware Family Analysis';
+    console.log('  1) Malware Family Analysis\n  2) Threat Intelligence & APTs\n  3) Ransomware & Wipers');
+    const catChoice = await promptAsync(rl, 'Choice (1-3)', '1');
+    const category = MALWARE_CATEGORIES[parseInt(catChoice, 10)] || 'Malware Family Analysis';
 
     const defaultClassification = `${platform} ${category === 'Ransomware & Wipers' ? 'Ransomware / Wiper' : (category === 'Threat Intelligence & APTs' ? 'Espionage Backdoor' : 'Infostealer')}`;
     const classification = await promptAsync(rl, 'Classification', defaultClassification);
@@ -153,9 +268,9 @@ async function main() {
     const campaign = await promptAsync(rl, 'Campaign Name (Optional)', '');
     const severity = await promptAsync(rl, 'Severity (Optional: Critical / High / Medium / Low)', '');
 
-    const hashType = sampleData ? 'SHA-256' : 'SHA-256';
-    const hashVal = sampleData ? sampleData.sha256 : await promptAsync(rl, 'Sample Hash (SHA-256 or MD5)', '0000000000000000000000000000000000000000000000000000000000000000');
-    const md5Val = sampleData ? sampleData.md5 : '00000000000000000000000000000000';
+    const hashType = 'SHA-256';
+    const hashVal = sampleData ? sampleData.sha256 : await promptAsync(rl, 'Sample Hash (SHA-256 or MD5, optional)', '');
+    const md5Val = sampleData ? sampleData.md5 : '';
 
     const defaultSubtitle = `Reverse engineering and behavioral dissection of ${family}, uncovering execution pipelines, persistence vectors, and command-and-control infrastructure.`;
     const subtitle = await promptAsync(rl, 'Technical Synopsis (1-2 sentences for card & search)', defaultSubtitle);
@@ -164,7 +279,6 @@ async function main() {
     const navTitle = await promptAsync(rl, 'Short Navigation Label', defaultNavTitle);
 
     const readTime = await promptAsync(rl, 'Estimated Read Time', '15 min read');
-    const dateStr = formatDate(new Date());
 
     // 4. Create directory structure
     const targetDir = path.join(ANALYSIS_DIR, platform, folderName);
@@ -181,6 +295,7 @@ async function main() {
     // 5. Generate meta.json
     const metaPayload = {
       id: slug,
+      track: 'malware',
       title,
       subtitle,
       lead: subtitle,
@@ -192,28 +307,25 @@ async function main() {
       delivery,
       c2,
       targets,
-      hashType,
-      hashVal,
-      thumbnail: 'images/cover.png',
       featured: true,
-      navDropdown: category === 'Reverse Engineering Techniques' ? 'techniques' : 'malware',
+      navDropdown: 'malware',
       navTitle
     };
 
+    if (hashVal) {
+      metaPayload.hashType = hashVal.length === 32 ? 'MD5' : hashType;
+      metaPayload.hashVal = hashVal;
+    }
     if (c2Url) metaPayload.c2Url = c2Url;
     if (actor) metaPayload.actor = actor;
     if (campaign) metaPayload.campaign = campaign;
     if (severity) metaPayload.severity = severity;
-    if (sampleData && sampleData.md5) metaPayload.secondaryHash = sampleData.md5;
+    if (md5Val) metaPayload.secondaryHash = md5Val;
 
     fs.writeFileSync(path.join(targetDir, 'meta.json'), JSON.stringify(metaPayload, null, 2) + '\n', 'utf8');
 
     // 6. Generate README.md
     const readmeContent = `# ${title}
-
----
-
-![${family} Technical Analysis](images/cover.png)
 
 ---
 
@@ -233,9 +345,7 @@ ${subtitle}
 | **Architecture** | \`${sampleData ? sampleData.arch : 'x86_64 / ARM64'}\` |
 | **File Format / Magic** | \`${sampleData ? sampleData.magic : 'Executable Binary'}\` |
 | **File Size** | \`${sampleData ? sampleData.sizeFormatted : 'N/A'}\` |
-| **SHA-256** | \`${hashVal}\` |
-| **MD5** | \`${md5Val}\` |
-
+${hashVal ? `| **${metaPayload.hashType}** | \`${hashVal}\` |\n` : ''}${md5Val ? `| **MD5** | \`${md5Val}\` |\n` : ''}
 ---
 
 # Static Analysis & Binary Internals
@@ -244,7 +354,7 @@ Initial triage of the executable structure, dynamic library dependencies, and im
 
 \`\`\`bash
 # Triage dynamic imports and signature status
-file ./${hashVal}
+file ./sample
 \`\`\`
 
 ### Key Imported Symbols
@@ -284,7 +394,7 @@ rule Threat_${family.replace(/[^a-zA-Z0-9_]/g, '_')} {
         description = "Detects ${family} ${classification} payloads"
         author = "Chandra Kant Bauri"
         date = "${dateStr.split(',')[1].trim()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}"
-        hash = "${hashVal}"
+        ${hashVal ? `hash = "${hashVal}"` : 'reference = "Verified Binary Analysis"'}
 
     strings:
         // Anchored behavioral indicators
@@ -306,7 +416,7 @@ rule Threat_${family.replace(/[^a-zA-Z0-9_]/g, '_')} {
 
 | Component | SHA-256 Hash | MD5 Hash | Description |
 | :--- | :--- | :--- | :--- |
-| **Main Binary** | \`${hashVal}\` | \`${md5Val}\` | ${family} core agent |
+| **Main Binary** | \`${hashVal || 'N/A'}\` | \`${md5Val || 'N/A'}\` | ${family} core agent |
 
 ### Network Telemetry
 
@@ -317,11 +427,11 @@ rule Threat_${family.replace(/[^a-zA-Z0-9_]/g, '_')} {
 
     fs.writeFileSync(path.join(targetDir, 'README.md'), readmeContent, 'utf8');
 
-    console.log(`\n\x1b[32m\x1b[1m✓ Successfully created new investigation:\x1b[0m`);
-    console.log(`  📁 Location: Malware Analysis/${platform}/${folderName}`);
-    console.log(`  📄 Metadata: meta.json`);
-    console.log(`  📝 Analysis: README.md`);
-    console.log(`  🖼️ Assets:   images/\n`);
+    console.log(`\n\x1b[32m\x1b[1m[OK] Successfully created new investigation:\x1b[0m`);
+    console.log(`  - Location: Malware Analysis/${platform}/${folderName}`);
+    console.log(`  - Metadata: meta.json`);
+    console.log(`  - Analysis: README.md`);
+    console.log(`  - Assets:   images/\n`);
     console.log(`To validate your new report, run: \x1b[36mnpm run lint\x1b[0m`);
     console.log(`To compile the portal, run:       \x1b[36mnpm run build\x1b[0m\n`);
 

@@ -6,6 +6,7 @@ const { execSync } = require('child_process');
 const AUTHOR_NAME = 'Chandra Kant Bauri';
 const ROOT_DIR = path.resolve(__dirname, '..');
 const BASE_ANALYSIS_DIR = path.join(ROOT_DIR, 'Malware Analysis');
+const BASE_ARTICLES_DIR = path.join(ROOT_DIR, 'Articles');
 const REPORTS_DIR = path.join(ROOT_DIR, 'reports');
 const CACHE_DIR = path.join(ROOT_DIR, '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'build-manifest.json');
@@ -42,7 +43,7 @@ function getAssetHash(relPath) {
 const SITE_URL = 'https://lynk4.github.io/mare';
 const REPORT_CSS_VERSION = getAssetHash('assets/css/report.css');
 const PORTAL_CSS_VERSION = getAssetHash('assets/css/portal.css');
-const BUILD_GENERATOR_VERSION = `v2.10-seo-pack-${REPORT_CSS_VERSION}`;
+const BUILD_GENERATOR_VERSION = `v2.11-articles-${REPORT_CSS_VERSION}`;
 
 function toIsoDate(dateStr) {
   const fallbackNow = new Date();
@@ -106,6 +107,7 @@ function getRelatedReports(r, allReports, limit = 4) {
     .filter(other => other.id !== r.id)
     .map(other => {
       let score = 0;
+      if (other.track === r.track) score += 3;
       if (other.os === r.os) score += 3;
       if (other.category === r.category) score += 2;
       if (r.actor && other.actor && other.actor === r.actor) score += 4;
@@ -814,92 +816,82 @@ function highlightCode(rawCode, langClass, label) {
   }
 }
 
-// 1. DISCOVER ALL REPORTS FROM DISK DYNAMICALLY
+// 1. DISCOVER ALL REPORTS & ARTICLES FROM DISK DYNAMICALLY
 function discoverReports() {
   const discovered = [];
   const platforms = ['macOS', 'Linux', 'Windows', 'Cross-Platform'];
 
-  platforms.forEach(os => {
-    const osPath = path.join(BASE_ANALYSIS_DIR, os);
-    if (!fs.existsSync(osPath)) return;
+  function parseContentDir(fullDir, defaultOs, defaultTrack) {
+    const dirName = path.basename(fullDir);
+    const mdPath = path.join(fullDir, 'README.md');
+    if (!fs.existsSync(mdPath)) return;
 
-    const dirs = fs.readdirSync(osPath).filter(d => !d.startsWith('.') && fs.statSync(path.join(osPath, d)).isDirectory());
+    const rawContent = fs.readFileSync(mdPath, 'utf8');
 
-    dirs.forEach(dirName => {
-      const fullDir = path.join(osPath, dirName);
-      const mdPath = path.join(fullDir, 'README.md');
+    // Support optional standard YAML frontmatter (--- ... ---) in README.md
+    const fmMatch = rawContent.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    const frontmatter = {};
+    const cleanContent = fmMatch ? rawContent.slice(fmMatch[0].length) : rawContent;
+    if (fmMatch) {
+      fmMatch[1].split('\n').forEach(line => {
+        const colonIdx = line.indexOf(':');
+        if (colonIdx > 0) {
+          const k = line.slice(0, colonIdx).trim();
+          const v = line.slice(colonIdx + 1).trim().replace(/^['"]|['"]$/g, '');
+          if (k && v) frontmatter[k] = v;
+        }
+      });
+    }
 
-      // Only consider folders with README.md (no standalone non-investigation folders)
-      if (!fs.existsSync(mdPath)) return;
+    // Generate consistent ID slug
+    let id = slugify(dirName);
+    if (dirName === 'Cobalt Strike beacon') id = 'cobalt-strike-beacon';
+    if (dirName === 'EtherRAT Ethereum C2 Analysis') id = 'etherrat';
+    if (dirName === 'notepad++ Chrysalis') id = 'notepad-chrysalis';
+    if (dirName === 'WannaCry Ransomware') id = 'wannacry';
+    if (dirName === 'cyber talents') id = 'cyber-talents-ctf';
+    if (dirName === 'NPM AXIOS') id = 'npm-axios';
+    if (dirName === 'macho sample static analysis') id = 'macho-static-analysis';
+    if (dirName === 'Atomic Macos Stealer') id = 'atomic-macos-stealer';
+    if (dirName === 'Digit Stealer') id = 'digit-stealer';
+    if (dirName === 'Linux Backdoor BPFDoor') id = 'bpfdoor';
+    if (dirName === 'Hvnc Implant') id = 'hvnc-implant';
+    if (dirName === 'macOS Malware Analysis The __c5cfg Enigma') id = 'c5-enigma';
 
-      const rawContent = fs.readFileSync(mdPath, 'utf8');
+    // 100% AUTOMATIC EXTRACTION FROM CONTENT
+    const titleMatch = cleanContent.match(/^#\s+(.+)$/m);
+    let title = titleMatch ? titleMatch[1].replace(/[*_`]/g, '').trim() : dirName;
+    title = title.replace(/\.\.\.+$/, '').trim();
 
-      // Support optional standard YAML frontmatter (--- ... ---) in README.md
-      const fmMatch = rawContent.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
-      const frontmatter = {};
-      const cleanContent = fmMatch ? rawContent.slice(fmMatch[0].length) : rawContent;
-      if (fmMatch) {
-        fmMatch[1].split('\n').forEach(line => {
-          const colonIdx = line.indexOf(':');
-          if (colonIdx > 0) {
-            const k = line.slice(0, colonIdx).trim();
-            const v = line.slice(colonIdx + 1).trim().replace(/^['"]|['"]$/g, '');
-            if (k && v) frontmatter[k] = v;
-          }
-        });
-      }
+    const sha256Match = cleanContent.match(/\b([a-fA-F0-9]{64})\b/);
+    const md5Match = cleanContent.match(/\b([a-fA-F0-9]{32})\b/);
 
-      // Generate consistent ID slug
-      let id = slugify(dirName);
-      if (dirName === 'Cobalt Strike beacon') id = 'cobalt-strike-beacon';
-      if (dirName === 'EtherRAT Ethereum C2 Analysis') id = 'etherrat';
-      if (dirName === 'notepad++ Chrysalis') id = 'notepad-chrysalis';
-      if (dirName === 'WannaCry Ransomware') id = 'wannacry';
-      if (dirName === 'cyber talents') id = 'cyber-talents-ctf';
-      if (dirName === 'NPM AXIOS') id = 'npm-axios';
-      if (dirName === 'macho sample static analysis') id = 'macho-static-analysis';
-      if (dirName === 'Atomic Macos Stealer') id = 'atomic-macos-stealer';
-      if (dirName === 'Digit Stealer') id = 'digit-stealer';
-      if (dirName === 'Linux Backdoor BPFDoor') id = 'bpfdoor';
-      if (dirName === 'Hvnc Implant') id = 'hvnc-implant';
-      if (dirName === 'macOS Malware Analysis The __c5cfg Enigma') id = 'c5-enigma';
+    let hashType = sha256Match ? 'SHA-256' : (md5Match ? 'MD5' : 'N/A');
+    let hashVal = sha256Match ? sha256Match[1] : (md5Match ? md5Match[1] : (defaultTrack === 'article' ? 'N/A' : 'Analysis Telemetry Artifact'));
 
-      // 100% AUTOMATIC EXTRACTION FROM CONTENT
-      // A. Extract Title from first # Heading
-      const titleMatch = cleanContent.match(/^#\s+(.+)$/m);
-      let title = titleMatch ? titleMatch[1].replace(/[*_`]/g, '').trim() : dirName;
+    let lead = '';
+    const execMatch = cleanContent.match(/##\s+Executive Summary[\s\S]*?\n\n([^\n#]+)/i);
+    if (execMatch) {
+      lead = execMatch[1].replace(/[*_`]/g, '').trim();
+    } else {
+      const firstP = cleanContent.split('\n\n').find(p => p.trim() && !p.trim().startsWith('#') && !p.trim().startsWith('---') && !p.trim().startsWith('|'));
+      if (firstP) lead = firstP.replace(/[*_`]/g, '').trim();
+    }
+    if (!lead || lead.length < 20) {
+      lead = defaultTrack === 'article'
+        ? `Technical article and deep-dive engineering guide on ${dirName}.`
+        : `Technical reverse engineering and static analysis report for ${dirName}.`;
+    }
+    if (lead.length > 280) {
+      lead = lead.substring(0, 277) + '...';
+    }
 
-      // Clean up common repetitive title prefixes
-      title = title.replace(/\.\.\.+$/, '').trim();
+    let os = defaultOs;
+    let category = defaultTrack === 'article' ? 'Technical Articles' : 'Malware Family Analysis';
+    let iconType = 'binary';
+    const textLower = (cleanContent + ' ' + dirName).toLowerCase();
 
-      // B. Extract Hashes (SHA-256 and MD5)
-      const sha256Match = cleanContent.match(/\b([a-fA-F0-9]{64})\b/);
-      const md5Match = cleanContent.match(/\b([a-fA-F0-9]{32})\b/);
-
-      let hashType = sha256Match ? 'SHA-256' : (md5Match ? 'MD5' : 'N/A');
-      let hashVal = sha256Match ? sha256Match[1] : (md5Match ? md5Match[1] : 'Analysis Telemetry Artifact');
-
-      // C. Extract Lead / Executive Summary
-      let lead = '';
-      const execMatch = cleanContent.match(/##\s+Executive Summary[\s\S]*?\n\n([^\n#]+)/i);
-      if (execMatch) {
-        lead = execMatch[1].replace(/[*_`]/g, '').trim();
-      } else {
-        const firstP = cleanContent.split('\n\n').find(p => p.trim() && !p.trim().startsWith('#') && !p.trim().startsWith('---') && !p.trim().startsWith('|'));
-        if (firstP) lead = firstP.replace(/[*_`]/g, '').trim();
-      }
-      if (!lead || lead.length < 20) {
-        lead = `Technical reverse engineering and static analysis report for ${dirName}.`;
-      }
-      if (lead.length > 280) {
-        lead = lead.substring(0, 277) + '...';
-      }
-
-      // D. Determine Category & Threat Family
-      let category = 'Malware Family Analysis';
-      let iconType = 'binary';
-      const textLower = (cleanContent + ' ' + dirName).toLowerCase();
-
+    if (defaultTrack !== 'article') {
       if (textLower.includes('ransomware') || textLower.includes('wiper') || textLower.includes('notpetya') || textLower.includes('wannacry') || textLower.includes('whispergate') || textLower.includes('gazprom')) {
         category = 'Ransomware & Wipers';
         iconType = 'wiper';
@@ -913,215 +905,249 @@ function discoverReports() {
         category = 'Malware Family Analysis';
         iconType = 'stealer';
       }
+    }
 
-      // Read time calculation (~200 words / min)
-      const wordCount = cleanContent.split(/\s+/).length;
-      const readMinutes = Math.max(8, Math.min(25, Math.round(wordCount / 180)));
-      let readTime = `${readMinutes} min read`;
+    const wordCount = cleanContent.split(/\s+/).length;
+    const readMinutes = Math.max(8, Math.min(25, Math.round(wordCount / 180)));
+    let readTime = `${readMinutes} min read`;
+    let date = null;
 
-      // Date: extracted authentic commit date fallback if not set in meta.json
-      let date = null;
+    let family = dirName.replace(/Malware|Analysis|Report|Sample/gi, '').trim() || dirName;
+    let classification = category;
+    let delivery = 'Staged Executable / Dropper';
+    let c2 = 'Dynamic Protocol / HTTP';
+    let targets = 'Windows Endpoints / Memory';
 
-      // Threat Profile Defaults
-      let family = dirName.replace(/Malware|Analysis|Report|Sample/gi, '').trim() || dirName;
-      let classification = category;
-      let delivery = 'Staged Executable / Dropper';
-      let c2 = 'Dynamic Protocol / HTTP';
-      let targets = 'Windows Endpoints / Memory';
+    if (os === 'macOS') targets = 'macOS Keychains & Crypto Wallets';
+    if (os === 'Linux') targets = 'Linux Kernels & Sockets';
+    if (iconType === 'stealer') classification = `${os} Infostealer`;
+    if (iconType === 'wiper') classification = `${os} Disk Wiper / Ransomware`;
+    if (iconType === 'apt') classification = 'State-Sponsored Espionage Framework';
 
-      if (os === 'macOS') targets = 'macOS Keychains & Crypto Wallets';
-      if (os === 'Linux') targets = 'Linux Kernels & Sockets';
-      if (iconType === 'stealer') classification = `${os} Infostealer`;
-      if (iconType === 'wiper') classification = `${os} Disk Wiper / Ransomware`;
-      if (iconType === 'apt') classification = 'State-Sponsored Espionage Framework';
+    if (frontmatter.title) title = frontmatter.title;
+    if (frontmatter.lead || frontmatter.subtitle) lead = frontmatter.lead || frontmatter.subtitle;
+    if (frontmatter.family) family = frontmatter.family;
+    if (frontmatter.category) category = frontmatter.category;
+    if (frontmatter.platform || frontmatter.os) os = frontmatter.platform || frontmatter.os;
+    if (frontmatter.classification) classification = frontmatter.classification;
+    if (frontmatter.delivery) delivery = frontmatter.delivery;
+    if (frontmatter.c2) c2 = frontmatter.c2;
+    if (frontmatter.targets) targets = frontmatter.targets;
+    if (frontmatter.hash || frontmatter.hashVal) {
+      hashVal = frontmatter.hash || frontmatter.hashVal;
+      hashType = frontmatter.hashType || (hashVal.length === 64 ? 'SHA-256' : 'MD5');
+    }
+    if (frontmatter.date) date = frontmatter.date;
 
-      // Apply Frontmatter overrides if present
-      if (frontmatter.title) title = frontmatter.title;
-      if (frontmatter.lead || frontmatter.subtitle) lead = frontmatter.lead || frontmatter.subtitle;
-      if (frontmatter.family) family = frontmatter.family;
-      if (frontmatter.category) category = frontmatter.category;
-      if (frontmatter.classification) classification = frontmatter.classification;
-      if (frontmatter.delivery) delivery = frontmatter.delivery;
-      if (frontmatter.c2) c2 = frontmatter.c2;
-      if (frontmatter.targets) targets = frontmatter.targets;
-      if (frontmatter.hash || frontmatter.hashVal) {
-        hashVal = frontmatter.hash || frontmatter.hashVal;
-        hashType = frontmatter.hashType || (hashVal.length === 64 ? 'SHA-256' : 'MD5');
+    let firstImage = null;
+    const mdImg = cleanContent.match(/!\[.*?\]\((.+?)\)/);
+    const htmlImg = rawContent.match(/<img[^>]+src=["']([^"']+)["']/i);
+    let foundImg = null;
+    if (mdImg && htmlImg) {
+      foundImg = (mdImg.index < htmlImg.index) ? mdImg[1].trim() : htmlImg[1].trim();
+    } else if (mdImg) {
+      foundImg = mdImg[1].trim();
+    } else if (htmlImg) {
+      foundImg = htmlImg[1].trim();
+    }
+    if (foundImg) {
+      if (foundImg.startsWith('http://') || foundImg.startsWith('https://')) {
+        firstImage = foundImg;
+      } else {
+        const cleanFound = decodeURIComponent(foundImg);
+        const baseName = path.basename(cleanFound).replace(/[^\w.-]/g, '_');
+        firstImage = `images/${encodeURIComponent(baseName)}`;
       }
-      if (frontmatter.date) date = frontmatter.date;
+    }
 
-      // E. Extract First Image in README.md as default card thumbnail
-      let firstImage = null;
-      const mdImg = cleanContent.match(/!\[.*?\]\((.+?)\)/);
-      const htmlImg = rawContent.match(/<img[^>]+src=["']([^"']+)["']/i);
-      let foundImg = null;
-      if (mdImg && htmlImg) {
-        foundImg = (mdImg.index < htmlImg.index) ? mdImg[1].trim() : htmlImg[1].trim();
-      } else if (mdImg) {
-        foundImg = mdImg[1].trim();
-      } else if (htmlImg) {
-        foundImg = htmlImg[1].trim();
-      }
-      if (foundImg) {
-        if (foundImg.startsWith('http://') || foundImg.startsWith('https://')) {
-          firstImage = foundImg;
-        } else {
-          const cleanFound = decodeURIComponent(foundImg);
-          const baseName = path.basename(cleanFound).replace(/[^\w.-]/g, '_');
-          firstImage = `images/${encodeURIComponent(baseName)}`;
+    let thumbnail = null;
+    let subtitle = null;
+    let featured = false;
+    let navTitle = null;
+    let navDropdown = null;
+    let explicitTrack = null;
+    let hideFromNav = false;
+    let source = null;
+    let difficulty = null;
+    let tools = null;
+    let challengeUrl = null;
+    let actor = null;
+    let actorAliases = null;
+    let campaign = null;
+    let motivation = null;
+    let tlp = 'TLP:CLEAR';
+    let severity = null;
+    let c2Url = null;
+    let secondaryHash = null;
+    let secondaryHashType = null;
+    let imphash = null;
+    let ssdeep = null;
+    let tlsh = null;
+    let targetSectors = null;
+    let targetGeo = null;
+    let author = 'Chandra Kant Bauri (@Lynk4)';
+
+    const metaFile = path.join(fullDir, 'meta.json');
+    if (fs.existsSync(metaFile)) {
+      try {
+        const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+        if (meta.id) id = meta.id;
+        if (meta.title) title = meta.title;
+        if (meta.lead) lead = meta.lead;
+        if (meta.subtitle) subtitle = meta.subtitle;
+        if (!lead && subtitle) lead = subtitle;
+        if (!subtitle && lead) subtitle = lead;
+        if (meta.thumbnail || meta.thumb || meta.image) {
+          let rawThumb = String(meta.thumbnail || meta.thumb || meta.image).trim();
+          if (rawThumb.startsWith('http://') || rawThumb.startsWith('https://')) {
+            thumbnail = rawThumb;
+          } else if (rawThumb.startsWith('images/')) {
+            thumbnail = rawThumb;
+          } else {
+            const baseName = path.basename(decodeURIComponent(rawThumb)).replace(/[^\w.-]/g, '_');
+            thumbnail = `images/${encodeURIComponent(baseName)}`;
+          }
+          firstImage = thumbnail;
         }
-      }
-
-      let thumbnail = null;
-      let subtitle = null;
-      let featured = false;
-      let navTitle = null;
-      let navDropdown = null;
-      let hideFromNav = false;
-      let source = null;
-      let difficulty = null;
-      let tools = null;
-      let challengeUrl = null;
-      let actor = null;
-      let actorAliases = null;
-      let campaign = null;
-      let motivation = null;
-      let tlp = 'TLP:CLEAR';
-      let severity = null;
-      let c2Url = null;
-      let secondaryHash = null;
-      let secondaryHashType = null;
-      let imphash = null;
-      let ssdeep = null;
-      let tlsh = null;
-      let targetSectors = null;
-      let targetGeo = null;
-      let author = 'Chandra Kant Bauri (@Lynk4)';
-
-      // Load optional meta.json if present in the folder
-      const metaFile = path.join(fullDir, 'meta.json');
-      if (fs.existsSync(metaFile)) {
-        try {
-          const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
-          if (meta.id) id = meta.id;
-          if (meta.title) title = meta.title;
-          if (meta.lead) lead = meta.lead;
-          if (meta.subtitle) subtitle = meta.subtitle;
-          if (!lead && subtitle) lead = subtitle;
-          if (!subtitle && lead) subtitle = lead;
-          if (meta.thumbnail || meta.thumb || meta.image) {
-            let rawThumb = String(meta.thumbnail || meta.thumb || meta.image).trim();
-            if (rawThumb.startsWith('http://') || rawThumb.startsWith('https://')) {
-              thumbnail = rawThumb;
-            } else if (rawThumb.startsWith('images/')) {
-              thumbnail = rawThumb;
-            } else {
-              const baseName = path.basename(decodeURIComponent(rawThumb)).replace(/[^\w.-]/g, '_');
-              thumbnail = `images/${encodeURIComponent(baseName)}`;
-            }
-            firstImage = thumbnail;
-          }
-          if (meta.category) category = meta.category;
-          if (meta.date) date = meta.date;
-          if (meta.readTime) readTime = meta.readTime;
-          if (meta.family) family = meta.family;
-          if (meta.classification) classification = meta.classification;
-          if (meta.delivery) delivery = meta.delivery;
-          if (meta.c2) c2 = meta.c2;
-          if (meta.c2Url || meta.c2_url || meta.c2Host || meta.c2Server) {
-            c2Url = meta.c2Url || meta.c2_url || meta.c2Host || meta.c2Server;
-          }
-          if (meta.targets) targets = meta.targets;
-          if (meta.hashType) hashType = meta.hashType;
-          if (meta.hashVal || meta.hash) hashVal = meta.hashVal || meta.hash;
-          if (meta.featured !== undefined) featured = Boolean(meta.featured);
-          if (meta.highlight !== undefined) featured = Boolean(meta.highlight);
-          if (meta.pinned !== undefined) featured = Boolean(meta.pinned);
-          if (meta.navHighlight !== undefined) featured = Boolean(meta.navHighlight);
-          if (meta.navTitle || meta.shortTitle) navTitle = meta.navTitle || meta.shortTitle;
-          if (meta.source) source = meta.source;
-          if (meta.difficulty) difficulty = meta.difficulty;
-          if (meta.tools) tools = meta.tools;
-          if (meta.challengeUrl) challengeUrl = meta.challengeUrl;
-          if (meta.actor) actor = meta.actor;
-          if (meta.actorAliases || meta.aliases) actorAliases = meta.actorAliases || meta.aliases;
-          if (meta.campaign) campaign = meta.campaign;
-          if (meta.motivation) motivation = meta.motivation;
-          if (meta.tlp) tlp = meta.tlp;
-          if (meta.severity) severity = meta.severity;
-          if (meta.targetSectors || meta.sectors) targetSectors = meta.targetSectors || meta.sectors;
-          if (meta.targetGeo || meta.geo || meta.regions) targetGeo = meta.targetGeo || meta.geo || meta.regions;
-          if (meta.secondaryHash || meta.md5) {
-            secondaryHash = meta.secondaryHash || meta.md5;
-            secondaryHashType = meta.secondaryHashType || (secondaryHash.length === 32 ? 'MD5 Hash' : 'Secondary Hash');
-          }
-          if (meta.imphash) imphash = meta.imphash;
-          if (meta.ssdeep) ssdeep = meta.ssdeep;
-          if (meta.tlsh) tlsh = meta.tlsh;
-          if (meta.author) author = meta.author;
-          if (meta.navDropdown !== undefined) {
-            if (typeof meta.navDropdown === 'string') navDropdown = meta.navDropdown.toLowerCase();
-            else if (meta.navDropdown === false) hideFromNav = true;
-            else if (meta.navDropdown === true) featured = true;
-          }
-          if (meta.hideFromNav !== undefined) hideFromNav = Boolean(meta.hideFromNav);
-        } catch (e) {
-          console.warn(`[Warning] Could not parse meta.json in ${fullDir}:`, e.message);
+        if (meta.platform || meta.os) os = meta.platform || meta.os;
+        if (meta.topic && !meta.category) category = meta.topic;
+        if (meta.category) category = meta.category;
+        if (meta.date) date = meta.date;
+        if (meta.readTime) readTime = meta.readTime;
+        if (meta.family) family = meta.family;
+        if (meta.classification) classification = meta.classification;
+        if (meta.delivery) delivery = meta.delivery;
+        if (meta.c2) c2 = meta.c2;
+        if (meta.c2Url || meta.c2_url || meta.c2Host || meta.c2Server) {
+          c2Url = meta.c2Url || meta.c2_url || meta.c2Host || meta.c2Server;
         }
+        if (meta.targets) targets = meta.targets;
+        if (meta.hashType) hashType = meta.hashType;
+        if (meta.hashVal || meta.hash) hashVal = meta.hashVal || meta.hash;
+        if (meta.featured !== undefined) featured = Boolean(meta.featured);
+        if (meta.highlight !== undefined) featured = Boolean(meta.highlight);
+        if (meta.pinned !== undefined) featured = Boolean(meta.pinned);
+        if (meta.navHighlight !== undefined) featured = Boolean(meta.navHighlight);
+        if (meta.navTitle || meta.shortTitle) navTitle = meta.navTitle || meta.shortTitle;
+        if (meta.source) source = meta.source;
+        if (meta.difficulty) difficulty = meta.difficulty;
+        if (meta.tools) tools = meta.tools;
+        if (meta.challengeUrl) challengeUrl = meta.challengeUrl;
+        if (meta.actor) actor = meta.actor;
+        if (meta.actorAliases || meta.aliases) actorAliases = meta.actorAliases || meta.aliases;
+        if (meta.campaign) campaign = meta.campaign;
+        if (meta.motivation) motivation = meta.motivation;
+        if (meta.tlp) tlp = meta.tlp;
+        if (meta.severity) severity = meta.severity;
+        if (meta.targetSectors || meta.sectors) targetSectors = meta.targetSectors || meta.sectors;
+        if (meta.targetGeo || meta.geo || meta.regions) targetGeo = meta.targetGeo || meta.geo || meta.regions;
+        if (meta.secondaryHash || meta.md5) {
+          secondaryHash = meta.secondaryHash || meta.md5;
+          secondaryHashType = meta.secondaryHashType || (secondaryHash.length === 32 ? 'MD5 Hash' : 'Secondary Hash');
+        }
+        if (meta.imphash) imphash = meta.imphash;
+        if (meta.ssdeep) ssdeep = meta.ssdeep;
+        if (meta.tlsh) tlsh = meta.tlsh;
+        if (meta.author) author = meta.author;
+        if (meta.track) {
+          const tNorm = String(meta.track).trim().toLowerCase();
+          if (tNorm === 'article' || tNorm === 'articles') explicitTrack = 'article';
+          else if (tNorm === 'malware' || tNorm === 'investigation') explicitTrack = 'malware';
+        }
+        if (meta.navDropdown !== undefined) {
+          if (typeof meta.navDropdown === 'string') navDropdown = meta.navDropdown.toLowerCase();
+          else if (meta.navDropdown === false) hideFromNav = true;
+          else if (meta.navDropdown === true) featured = true;
+        }
+        if (meta.hideFromNav !== undefined) hideFromNav = Boolean(meta.hideFromNav);
+      } catch (e) {
+        console.warn(`[Warning] Could not parse meta.json in ${fullDir}:`, e.message);
       }
+    }
 
-      if (!date) {
-        date = getGitAddedDate(mdPath, id) || 'August 2026';
+    if (!date) {
+      date = getGitAddedDate(mdPath, id) || 'August 2026';
+    }
+
+    let track = explicitTrack;
+    if (!track) {
+      if (defaultTrack === 'article' || category === 'Reverse Engineering Techniques' || navDropdown === 'techniques' || navDropdown === 'articles' || navDropdown === 'article') {
+        track = 'article';
+      } else {
+        track = 'malware';
       }
+    }
 
-      discovered.push({
-        id,
-        dirName,
-        os,
-        category,
-        iconType,
-        title,
-        lead,
-        subtitle,
-        date,
-        readTime,
-        family,
-        classification,
-        delivery,
-        c2,
-        targets,
-        hashType,
-        hashVal,
-        firstImage,
-        thumbnail,
-        featured,
-        navTitle,
-        navDropdown,
-        hideFromNav,
-        source,
-        difficulty,
-        tools,
-        challengeUrl,
-        actor,
-        actorAliases,
-        campaign,
-        motivation,
-        tlp,
-        severity,
-        c2Url,
-        secondaryHash,
-        secondaryHashType,
-        imphash,
-        ssdeep,
-        tlsh,
-        targetSectors,
-        targetGeo,
-        author,
-        srcDir: fullDir,
-        mdPath
-      });
+    discovered.push({
+      id,
+      dirName,
+      os,
+      track,
+      category,
+      iconType,
+      title,
+      lead,
+      subtitle,
+      date,
+      readTime,
+      family,
+      classification,
+      delivery,
+      c2,
+      targets,
+      hashType,
+      hashVal,
+      firstImage,
+      thumbnail,
+      featured,
+      navTitle,
+      navDropdown,
+      hideFromNav,
+      source,
+      difficulty,
+      tools,
+      challengeUrl,
+      actor,
+      actorAliases,
+      campaign,
+      motivation,
+      tlp,
+      severity,
+      c2Url,
+      secondaryHash,
+      secondaryHashType,
+      imphash,
+      ssdeep,
+      tlsh,
+      targetSectors,
+      targetGeo,
+      author,
+      srcDir: fullDir,
+      mdPath
     });
+  }
+
+  // 1A. Discover Malware Analysis reports
+  platforms.forEach(os => {
+    const osPath = path.join(BASE_ANALYSIS_DIR, os);
+    if (!fs.existsSync(osPath)) return;
+    const dirs = fs.readdirSync(osPath).filter(d => !d.startsWith('.') && fs.statSync(path.join(osPath, d)).isDirectory());
+    dirs.forEach(dirName => parseContentDir(path.join(osPath, dirName), os, 'malware'));
   });
+
+  // 1B. Discover Articles (direct folders OR OS/category subfolders)
+  if (fs.existsSync(BASE_ARTICLES_DIR)) {
+    const entries = fs.readdirSync(BASE_ARTICLES_DIR).filter(d => !d.startsWith('.') && fs.statSync(path.join(BASE_ARTICLES_DIR, d)).isDirectory());
+    entries.forEach(entryName => {
+      const entryPath = path.join(BASE_ARTICLES_DIR, entryName);
+      if (fs.existsSync(path.join(entryPath, 'README.md'))) {
+        parseContentDir(entryPath, 'General', 'article');
+      } else {
+        const subDirs = fs.readdirSync(entryPath).filter(d => !d.startsWith('.') && fs.statSync(path.join(entryPath, d)).isDirectory());
+        subDirs.forEach(subName => parseContentDir(path.join(entryPath, subName), entryName, 'article'));
+      }
+    });
+  }
 
   return discovered;
 }
@@ -1244,6 +1270,10 @@ function formatCardMeta(r) {
     fallbackImg = 'assets/home/card-threatintel.webp';
     badgeClass = 'badge-linux';
     badgeText = 'Linux';
+  } else if (r.track === 'article') {
+    fallbackImg = 'assets/home/card-threatintel.webp';
+    badgeClass = 'badge-cross';
+    badgeText = r.os && r.os !== 'General' ? r.os : 'Article';
   }
 
   let cardImg = fallbackImg;
@@ -1291,6 +1321,7 @@ function formatCardMeta(r) {
     title: displayTitle,
     subtitle: displayDesc || '',
     os: r.os,
+    track: r.track || 'malware',
     category: r.category,
     source: r.source || '',
     date: r.date,
@@ -1320,9 +1351,9 @@ function formatCardMeta(r) {
 }
 
 function renderPortalCardHtml(m) {
-  const searchKeywords = `${m.title} ${m.subtitle} ${m.category} ${m.os} ${m.family} ${m.targets} ${m.delivery} ${m.c2 || ''} ${m.c2Url || ''} ${m.actor || ''} ${m.campaign || ''} ${m.hashVal || ''}`.toLowerCase();
+  const searchKeywords = `${m.title} ${m.subtitle} ${m.category} ${m.os} ${m.track || 'malware'} ${m.family} ${m.targets} ${m.delivery} ${m.c2 || ''} ${m.c2Url || ''} ${m.actor || ''} ${m.campaign || ''} ${m.hashVal || ''}`.toLowerCase();
   return `
-        <article class="inv-card" data-os="${escapeHtml(m.os)}" data-category="${escapeHtml(m.category)}" data-source="${escapeHtml(m.source || '')}" data-search="${escapeHtml(searchKeywords)}">
+        <article class="inv-card" data-os="${escapeHtml(m.os)}" data-track="${escapeHtml(m.track || 'malware')}" data-category="${escapeHtml(m.category)}" data-source="${escapeHtml(m.source || '')}" data-search="${escapeHtml(searchKeywords)}">
           <a href="${escapeHtml(m.id)}/index.html" class="card-banner" aria-label="${escapeHtml(m.title)}">
             <span class="card-platform-badge ${escapeHtml(m.badgeClass)}">${escapeHtml(m.badgeText)}</span>
             <img src="${escapeHtml(m.cardImg)}" alt="${escapeHtml(m.title)}" class="card-banner-img" loading="lazy">
@@ -1379,6 +1410,7 @@ function renderCommandPaletteModal() {
     '      <button type="button" class="cmd-filter-pill" data-filter="macOS">macOS</button>',
     '      <button type="button" class="cmd-filter-pill" data-filter="Linux">Linux</button>',
     '      <button type="button" class="cmd-filter-pill" data-filter="Cross-Platform">Cross-Platform</button>',
+    '      <button type="button" class="cmd-filter-pill" data-filter="Articles">Articles</button>',
     '      <button type="button" class="cmd-filter-pill" data-filter="MalOps">MalOps</button>',
     '    </div>',
     '    <div class="cmd-palette-results" id="mare-cmd-results" role="listbox"></div>',
@@ -1505,6 +1537,8 @@ function getCommandPaletteJs(basePath) {
       var filtered = catalog.filter(function(item) {
         if (filter === 'MalOps') {
           return item.source === 'malops';
+        } else if (filter === 'Articles') {
+          return item.track === 'article';
         } else if (filter !== 'all') {
           return (item.os || '').toLowerCase() === filter.toLowerCase();
         }
@@ -2610,17 +2644,21 @@ function buildReportPage(r, allReports = []) {
   const ogImage = resolveReportOgImage(r);
   const isoPubDate = toIsoDate(r.date);
   const relatedReports = getRelatedReports(r, allReports, 4);
+  const isArticle = r.track === 'article';
+  const relatedHeading = isArticle ? 'Related Articles' : 'Related Investigations';
+  const relatedAllText = isArticle ? 'View all articles' : 'View all investigations';
+  const relatedAllHref = isArticle ? '../index.html?track=article#investigations' : '../index.html#investigations';
   const relatedHtml = relatedReports.length > 0 ? `
-        <div class="related-investigations" aria-label="Related Malware Investigations">
+        <div class="related-investigations" aria-label="${relatedHeading}">
           <div class="related-investigations-header">
-            <h2 class="related-investigations-title" style="border-left:none;padding-left:0;margin:0;">Related Investigations</h2>
-            <a href="../index.html" class="related-all-link">View all investigations &rarr;</a>
+            <h2 class="related-investigations-title" style="border-left:none;padding-left:0;margin:0;">${relatedHeading}</h2>
+            <a href="${relatedAllHref}" class="related-all-link">${relatedAllText} &rarr;</a>
           </div>
           <div class="related-grid">
             ${relatedReports.map(rel => `
             <a href="../${escapeHtml(rel.id)}/index.html" class="related-card">
               <div class="related-card-meta">
-                <span class="related-card-os">${escapeHtml(rel.os)}</span>
+                <span class="related-card-os">${escapeHtml(rel.track === 'article' ? (rel.os && rel.os !== 'General' ? `Article • ${rel.os}` : 'Article') : rel.os)}</span>
                 <span>&bull;</span>
                 <span>${escapeHtml(rel.readTime || '15 min read')}</span>
               </div>
@@ -2666,7 +2704,12 @@ function buildReportPage(r, allReports = []) {
         '@type': 'BreadcrumbList',
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'MARE Home', item: `${SITE_URL}/` },
-          { '@type': 'ListItem', position: 2, name: `${r.os} Investigations`, item: `${SITE_URL}/?platform=${encodeURIComponent(r.os)}` },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: isArticle ? 'Articles' : `${r.os} Investigations`,
+            item: isArticle ? `${SITE_URL}/?track=article` : `${SITE_URL}/?platform=${encodeURIComponent(r.os)}`
+          },
           { '@type': 'ListItem', position: 3, name: r.title, item: canonicalUrl }
         ]
       }
@@ -2724,7 +2767,7 @@ ${getAnalyticsScriptTag()}</head>
           <span class="nav-subtitle">THREAT RESEARCH</span>
         </a>
         <span class="meta-divider">/</span>
-        <span class="nav-section-title">${r.source === 'malops' ? 'MALOPS INVESTIGATIONS' : escapeHtml(r.os.toUpperCase()) + ' INVESTIGATIONS'}</span>
+        <span class="nav-section-title">${isArticle ? (r.source === 'malops' ? 'MALOPS ARTICLES' : (r.os && r.os !== 'General' ? escapeHtml(r.os.toUpperCase()) + ' ARTICLES' : 'TECHNICAL ARTICLES')) : (r.source === 'malops' ? 'MALOPS INVESTIGATIONS' : escapeHtml(r.os.toUpperCase()) + ' INVESTIGATIONS')}</span>
       </div>
     </div>
 
@@ -2799,8 +2842,36 @@ ${getAnalyticsScriptTag()}</head>
         </div>
 
         <div class="sidebar-threat-profile">
-          <div class="sidebar-block-title">Threat Profile</div>
+          <div class="sidebar-block-title">${isArticle ? 'Article Profile' : 'Threat Profile'}</div>
           <div class="threat-info-list">
+            ${isArticle ? `
+            <div class="threat-row">
+              <span class="threat-k">Topic / Category</span>
+              <span class="threat-v">${escapeHtml(r.category)}</span>
+            </div>
+            <div class="threat-row">
+              <span class="threat-k">Platform / Scope</span>
+              <span class="threat-v">${escapeHtml(r.os)}</span>
+            </div>
+            ${r.tools ? `
+            <div class="threat-row">
+              <span class="threat-k">Tools / Stack</span>
+              <span class="threat-v">${escapeHtml(r.tools)}</span>
+            </div>` : ''}
+            <div class="threat-row">
+              <span class="threat-k">Published</span>
+              <span class="threat-v">${escapeHtml(r.date)}</span>
+            </div>
+            <div class="threat-row">
+              <span class="threat-k">Read Time</span>
+              <span class="threat-v">${escapeHtml(r.readTime)}</span>
+            </div>
+            ${(r.hashVal && r.hashVal !== 'N/A' && !r.hashVal.includes('Telemetry')) ? `
+            <div class="threat-row">
+              <span class="threat-k">${hashLabel}</span>
+              <span class="threat-v mono hash-interactive" title="Click to copy full ${r.hashType} hash" onclick="copyText('${fullHash}', this)">${fullHash}</span>
+            </div>` : ''}
+            ` : `
             <div class="threat-row">
               <span class="threat-k">Malware Family</span>
               <span class="threat-v">${escapeHtml(r.family)}</span>
@@ -2880,6 +2951,7 @@ ${getAnalyticsScriptTag()}</head>
               <span class="threat-k">Locality Hash (TLSH)</span>
               <span class="threat-v mono hash-interactive" title="Click to copy TLSH" onclick="copyText('${escapeHtml(r.tlsh)}', this)">${escapeHtml(r.tlsh)}</span>
             </div>` : ''}
+            `}
           </div>
         </div>
 
@@ -3322,7 +3394,9 @@ function buildPortalIndex(allReports) {
     macOS: allReports.filter(r => r.os === 'macOS').length,
     Linux: allReports.filter(r => r.os === 'Linux').length,
     'Cross-Platform': allReports.filter(r => r.os === 'Cross-Platform').length,
-    MalOps: allReports.filter(r => r.source === 'malops').length
+    MalOps: allReports.filter(r => r.source === 'malops').length,
+    Malware: allReports.filter(r => r.track !== 'article').length,
+    Articles: allReports.filter(r => r.track === 'article').length
   };
 
   const catCounts = {
@@ -3333,15 +3407,8 @@ function buildPortalIndex(allReports) {
   };
 
   // Dynamic generation of navigation dropdowns
-  // 1. Malware Families Dropdown: reports with category 'Malware Family Analysis' or explicitly tagged with navDropdown: 'malware' or featured
-  const malwareFamilyReports = allReports.filter(r => {
-    if (r.hideFromNav) return false;
-    if (r.navDropdown === 'malware') return true;
-    if (r.navDropdown === 'techniques') return false;
-    if (r.category === 'Malware Family Analysis') return true;
-    if (r.featured && r.category !== 'Reverse Engineering Techniques') return true;
-    return false;
-  });
+  // 1. Malware Analysis Dropdown
+  const malwareFamilyReports = allReports.filter(r => !r.hideFromNav && r.track !== 'article');
 
   malwareFamilyReports.sort((a, b) => {
     if (a.featured && !b.featured) return -1;
@@ -3356,22 +3423,15 @@ function buildPortalIndex(allReports) {
     `            <a href="${r.id}/index.html" class="dropdown-link">${escapeHtml(getReportNavTitle(r))}</a>`
   ).join('\n') + `
             <div class="dropdown-divider"></div>
-            <a href="#investigations" class="dropdown-link dropdown-view-all" onclick="filterByCategory('Malware Family Analysis')">
-              <span>View all Malware Families</span>
-              <span class="dropdown-count-tag">(${catCounts['Malware Family Analysis'] || malwareFamilyReports.length}) &rarr;</span>
+            <a href="#investigations" class="dropdown-link dropdown-view-all" onclick="filterByTrack('malware')">
+              <span>View all Malware Analysis</span>
+              <span class="dropdown-count-tag">(${counts.Malware}) &rarr;</span>
             </a>`;
 
-  // 2. Techniques Dropdown: reports with category 'Reverse Engineering Techniques' or explicitly tagged with navDropdown: 'techniques'
-  const techniqueReports = allReports.filter(r => {
-    if (r.hideFromNav) return false;
-    if (r.navDropdown === 'techniques') return true;
-    if (r.navDropdown === 'malware') return false;
-    if (r.category === 'Reverse Engineering Techniques') return true;
-    if (r.featured && r.category === 'Reverse Engineering Techniques') return true;
-    return false;
-  });
+  // 2. Articles Dropdown (Techniques, Internals & Non-Malware Writing)
+  const articleReports = allReports.filter(r => !r.hideFromNav && r.track === 'article');
 
-  techniqueReports.sort((a, b) => {
+  articleReports.sort((a, b) => {
     if (a.featured && !b.featured) return -1;
     if (!a.featured && b.featured) return 1;
     const diff = new Date(b.date).getTime() - new Date(a.date).getTime();
@@ -3379,14 +3439,14 @@ function buildPortalIndex(allReports) {
     return a.title.localeCompare(b.title);
   });
 
-  const topTechniqueReports = techniqueReports.slice(0, 6);
-  const techniquesDropdownHtml = topTechniqueReports.map(r => 
+  const topArticleReports = articleReports.slice(0, 6);
+  const articlesDropdownHtml = topArticleReports.map(r => 
     `            <a href="${r.id}/index.html" class="dropdown-link">${escapeHtml(getReportNavTitle(r))}</a>`
   ).join('\n') + `
             <div class="dropdown-divider"></div>
-            <a href="#investigations" class="dropdown-link dropdown-view-all" onclick="filterByCategory('Reverse Engineering Techniques')">
-              <span>View all Techniques</span>
-              <span class="dropdown-count-tag">(${catCounts['Reverse Engineering Techniques'] || techniqueReports.length}) &rarr;</span>
+            <a href="#investigations" class="dropdown-link dropdown-view-all" onclick="filterByTrack('article')">
+              <span>View all Articles</span>
+              <span class="dropdown-count-tag">(${counts.Articles}) &rarr;</span>
             </a>`;
 
   // Sort order: display reports strictly by latest date descending
@@ -3496,7 +3556,7 @@ ${getAnalyticsScriptTag()}</head>
         </div>
 
         <div class="nav-link-item">
-          <a class="nav-link" href="#investigations" onclick="filterByCategory('Malware Family Analysis')">
+          <a class="nav-link" href="#investigations" onclick="filterByTrack('malware')">
             <span>Malware Families</span>
             <svg class="nav-chevron" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </a>
@@ -3506,12 +3566,12 @@ ${malwareDropdownHtml}
         </div>
 
         <div class="nav-link-item">
-          <a class="nav-link" href="#investigations" onclick="filterByCategory('Reverse Engineering Techniques')">
-            <span>Techniques</span>
+          <a class="nav-link" href="#investigations" onclick="filterByTrack('article')">
+            <span>Articles</span>
             <svg class="nav-chevron" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </a>
           <div class="nav-dropdown">
-${techniquesDropdownHtml}
+${articlesDropdownHtml}
           </div>
         </div>
 
@@ -3660,10 +3720,10 @@ ${techniquesDropdownHtml}
         </div>
 
         <div class="hero-stats-row">
-          <div class="stat-item clickable-stat" onclick="filterByCategory('all')" title="View all investigations">
+          <div class="stat-item clickable-stat" onclick="filterByTrack('all')" title="View all publications">
             <div class="stat-num">${totalCount}</div>
             <div class="stat-label">Investigations</div>
-            <div class="stat-sub">Technical reports</div>
+            <div class="stat-sub">Technical publications</div>
           </div>
           <div class="stat-vdivider" aria-hidden="true"></div>
           <div class="stat-item">
@@ -3672,16 +3732,16 @@ ${techniquesDropdownHtml}
             <div class="stat-sub">Windows &bull; macOS &bull; Linux &bull; Cross-platform</div>
           </div>
           <div class="stat-vdivider" aria-hidden="true"></div>
-          <div class="stat-item clickable-stat" onclick="filterByCategory('Reverse Engineering Techniques')" title="Filter by Reverse Engineering">
-            <div class="stat-num">${catCounts['Reverse Engineering Techniques'] || 13}</div>
-            <div class="stat-label">Reverse Engineering</div>
-            <div class="stat-sub">In-depth studies</div>
+          <div class="stat-item clickable-stat" onclick="filterByTrack('article')" title="Filter by Articles">
+            <div class="stat-num">${counts.Articles}</div>
+            <div class="stat-label">Articles</div>
+            <div class="stat-sub">Techniques &amp; technical guides</div>
           </div>
           <div class="stat-vdivider" aria-hidden="true"></div>
-          <div class="stat-item clickable-stat" onclick="filterByCategory('Malware Family Analysis')" title="Filter by Malware Families">
-            <div class="stat-num">${catCounts['Malware Family Analysis'] || 17}</div>
-            <div class="stat-label">Malware Families</div>
-            <div class="stat-sub">Analyzed and documented</div>
+          <div class="stat-item clickable-stat" onclick="filterByTrack('malware')" title="Filter by Malware Analysis">
+            <div class="stat-num">${counts.Malware}</div>
+            <div class="stat-label">Malware Analysis</div>
+            <div class="stat-sub">Families, APTs &amp; wipers</div>
           </div>
         </div>
       </div>
@@ -3712,12 +3772,18 @@ ${techniquesDropdownHtml}
           <span class="inv-eyebrow-text">RECENT RESEARCH</span>
         </div>
         <h2 class="inv-main-title">
-          <span>Latest Investigations</span>
+          <span id="inv-stream-heading">Latest Investigations</span>
           <span class="inv-title-arrow" aria-hidden="true">&gt;</span>
         </h2>
       </div>
 
       <div class="header-controls-col">
+        <div class="track-filter-group" role="tablist" aria-label="Filter by content stream">
+          <button class="track-tab active" data-track="all" role="tab" aria-selected="true">All (${counts.All})</button>
+          <button class="track-tab" data-track="malware" role="tab" aria-selected="false">Malware Analysis (${counts.Malware})</button>
+          <button class="track-tab" data-track="article" role="tab" aria-selected="false">Articles (${counts.Articles})</button>
+        </div>
+
         <div class="search-input-wrapper">
           <svg class="search-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
           <input type="text" id="live-search" class="live-search-box" placeholder="Search reports, malware, IOCs..." autocomplete="off" spellcheck="false" aria-label="Search investigations">
@@ -3790,6 +3856,8 @@ ${techniquesDropdownHtml}
     const clearBtn = document.getElementById('search-clear-btn');
     const searchKbd = document.querySelector('.search-shortcut-badge');
     const filterPills = document.querySelectorAll('.filter-pill');
+    const trackTabs = document.querySelectorAll('.track-tab');
+    const streamHeadingEl = document.getElementById('inv-stream-heading');
     const gridContainer = document.getElementById('investigations-grid');
     const emptyState = document.getElementById('empty-search-state');
     const loadMoreContainer = document.getElementById('load-more-container');
@@ -3801,6 +3869,7 @@ ${techniquesDropdownHtml}
     const PAGE_STEP = 9;
     let visibleLimit = INITIAL_PAGE_SIZE;
 
+    let currentTrack = 'all';
     let currentFilter = 'all';
     let currentCategory = 'all';
     let searchQuery = '';
@@ -3856,10 +3925,11 @@ ${techniquesDropdownHtml}
     }
 
     function createCardElement(m) {
-      const searchKeywords = (m.title + ' ' + m.subtitle + ' ' + m.category + ' ' + m.os + ' ' + (m.family || '') + ' ' + (m.targets || '') + ' ' + (m.delivery || '')).toLowerCase();
+      const searchKeywords = (m.title + ' ' + m.subtitle + ' ' + m.category + ' ' + m.os + ' ' + (m.track || 'malware') + ' ' + (m.family || '') + ' ' + (m.targets || '') + ' ' + (m.delivery || '')).toLowerCase();
       const article = document.createElement('article');
       article.className = 'inv-card';
       article.setAttribute('data-os', m.os);
+      article.setAttribute('data-track', m.track || 'malware');
       article.setAttribute('data-category', m.category);
       article.setAttribute('data-source', m.source || '');
       article.setAttribute('data-search', searchKeywords);
@@ -3898,6 +3968,11 @@ ${techniquesDropdownHtml}
       const tokens = q ? q.split(/\\s+/).filter(Boolean) : [];
 
       return allCatalog.filter(item => {
+        if (currentTrack !== 'all') {
+          const itemTrack = (item.track || 'malware').toLowerCase();
+          if (itemTrack !== currentTrack) return false;
+        }
+
         let filterMatch = false;
         if (currentFilter === 'all') {
           filterMatch = true;
@@ -3980,6 +4055,10 @@ ${techniquesDropdownHtml}
         if (currentCategory !== 'all') {
           activeFilterIndicator.style.display = 'inline-flex';
           activeFilterLabel.innerHTML = 'Category: <strong>' + escapeHtml(currentCategory) + '</strong> &bull; ' + matched.length + ' report' + (matched.length === 1 ? '' : 's');
+        } else if (currentTrack !== 'all') {
+          const trackTitle = currentTrack === 'article' ? 'Articles' : 'Malware Analysis';
+          activeFilterIndicator.style.display = 'inline-flex';
+          activeFilterLabel.innerHTML = 'Stream: <strong>' + trackTitle + '</strong> &bull; ' + matched.length + ' ' + (matched.length === 1 ? 'item' : 'items');
         } else if (q) {
           activeFilterIndicator.style.display = 'inline-flex';
           activeFilterLabel.innerHTML = 'Search: &ldquo;<strong>' + escapeHtml(q) + '</strong>&rdquo; &bull; ' + matched.length + ' match' + (matched.length === 1 ? '' : 'es');
@@ -4008,7 +4087,36 @@ ${techniquesDropdownHtml}
       });
     }
 
+    function filterByTrack(trackName, shouldScroll = true) {
+      currentTrack = (trackName === 'articles' || trackName === 'article') ? 'article' : (trackName === 'malware' ? 'malware' : 'all');
+      currentCategory = 'all';
+      visibleLimit = INITIAL_PAGE_SIZE;
+      trackTabs.forEach(tab => {
+        const isActive = (tab.getAttribute('data-track') === currentTrack);
+        tab.classList.toggle('active', isActive);
+        tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+      if (streamHeadingEl) {
+        streamHeadingEl.textContent = currentTrack === 'article' ? 'Technical Articles' : (currentTrack === 'malware' ? 'Malware Analysis' : 'Latest Investigations');
+      }
+      filterCards();
+      if (shouldScroll) {
+        const invSec = document.getElementById('investigations');
+        if (invSec) invSec.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+
+    trackTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        filterByTrack(tab.getAttribute('data-track'), false);
+      });
+    });
+
     function filterByCategory(catName) {
+      if (catName === 'Reverse Engineering Techniques') {
+        filterByTrack('article', true);
+        return;
+      }
       currentCategory = catName;
       currentFilter = 'all';
       visibleLimit = INITIAL_PAGE_SIZE;
@@ -4061,8 +4169,15 @@ ${techniquesDropdownHtml}
     function resetFilters() {
       if (searchInput) searchInput.value = '';
       searchQuery = '';
+      currentTrack = 'all';
       currentCategory = 'all';
       visibleLimit = INITIAL_PAGE_SIZE;
+      trackTabs.forEach(tab => {
+        const isAll = (tab.getAttribute('data-track') === 'all');
+        tab.classList.toggle('active', isAll);
+        tab.setAttribute('aria-selected', isAll ? 'true' : 'false');
+      });
+      if (streamHeadingEl) streamHeadingEl.textContent = 'Latest Investigations';
       selectFilter('all');
     }
 
@@ -4119,14 +4234,18 @@ ${techniquesDropdownHtml}
       }
     });
 
-    // Support URL param e.g. ?platform=Linux or ?category=Malware+Family+Analysis or ?q=AMOS
+    // Support URL param e.g. ?track=article or ?platform=Linux or ?category=Malware+Family+Analysis or ?q=AMOS
     let hasUrlFilter = false;
     try {
       const urlParams = new URLSearchParams(window.location.search);
+      const tParam = urlParams.get('track');
       const qParam = urlParams.get('q');
       const p = urlParams.get('platform');
       const c = urlParams.get('category');
-      if (qParam && searchInput) {
+      if (tParam) {
+        filterByTrack(tParam, true);
+        hasUrlFilter = true;
+      } else if (qParam && searchInput) {
         searchInput.value = qParam;
         searchQuery = qParam;
         visibleLimit = INITIAL_PAGE_SIZE;
