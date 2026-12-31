@@ -2,6 +2,11 @@
 
 ---
 
+<img width="1672" height="941" alt="Claude Desktop_ Umber Finch Analysis" src="https://github.com/user-attachments/assets/27892ecf-7b42-420a-a61f-19054ecd4ff6" />
+
+
+---
+
 ## **Executive Summary**
 
 This post statically inspects `claude-19-39161-7.msix` (333,061,466 bytes, SHA-256 `e326ee83884570e70643da1a87e19f128f3530ca4117310faaca918605d2bf10`) without executing the installer or bypassing any controls.
