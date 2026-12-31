@@ -43,7 +43,7 @@ function getAssetHash(relPath) {
 const SITE_URL = 'https://lynk4.github.io/mare';
 const REPORT_CSS_VERSION = getAssetHash('assets/css/report.css');
 const PORTAL_CSS_VERSION = getAssetHash('assets/css/portal.css');
-const BUILD_GENERATOR_VERSION = `v2.11-articles-seo-${REPORT_CSS_VERSION}`;
+const BUILD_GENERATOR_VERSION = `v2.12-articles-clean-cmdk-${REPORT_CSS_VERSION}`;
 
 function toIsoDate(dateStr) {
   const fallbackNow = new Date();
@@ -1091,6 +1091,12 @@ function discoverReports() {
       }
     }
 
+    if (track === 'article') {
+      if (delivery === 'Staged Executable / Dropper') delivery = '';
+      if (c2 === 'Dynamic Protocol / HTTP') c2 = '';
+      if (targets === 'Windows Endpoints / Memory' || targets === 'macOS Keychains & Crypto Wallets' || targets === 'Linux Kernels & Sockets') targets = '';
+    }
+
     discovered.push({
       id,
       dirName,
@@ -1604,8 +1610,13 @@ function getCommandPaletteJs(basePath) {
           snippet = item.c2;
         } else if (family && tokens.some(function(t) { return family.indexOf(t) !== -1; })) {
           score += 80;
-          matchType = 'family';
-          snippet = 'Malware Family: ' + item.family + ' — ' + (item.classification || '');
+          if (item.track === 'article') {
+            matchType = 'category';
+            snippet = 'Article: ' + (item.category || item.classification || 'Technical Article');
+          } else {
+            matchType = 'family';
+            snippet = 'Malware Family: ' + item.family + ' — ' + (item.classification || '');
+          }
         } else if (delivery && tokens.some(function(t) { return delivery.indexOf(t) !== -1; })) {
           score += 60;
           matchType = 'delivery';
@@ -1693,7 +1704,7 @@ function getCommandPaletteJs(basePath) {
             '<div class="cmd-item-title">' + titleHtml + '</div>' +
             '<div class="cmd-item-snippet">' + snippetHtml + '</div>' +
             '<div class="cmd-item-meta">' +
-              '<span class="cmd-meta-family">' + escapeHtml(r.family || r.category || 'Malware Analysis') + '</span>' +
+              '<span class="cmd-meta-family">' + escapeHtml(r.track === 'article' ? (r.category || r.classification || 'Technical Article') : (r.family || r.category || 'Malware Analysis')) + '</span>' +
               '<span class="cmd-meta-dot">•</span>' +
               '<span>' + escapeHtml(r.date || '') + '</span>' +
               '<span class="cmd-meta-dot">•</span>' +

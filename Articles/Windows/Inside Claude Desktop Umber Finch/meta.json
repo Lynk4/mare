@@ -1,0 +1,17 @@
+{
+  "id": "inside-claude-desktop-umber-finch",
+  "track": "article",
+  "title": "Inside Claude Desktop: Reverse Engineering Its Umber Finch Device-Check System",
+  "subtitle": "A static reverse-engineering analysis of Claude Desktop for Windows, examining its Umber Finch subsystem, device checks, data collection, encrypted payload, and native components.",
+  "lead": "A static reverse-engineering analysis of Claude Desktop for Windows, examining its Umber Finch subsystem, device checks, data collection, encrypted payload, and native components.",
+  "category": "Application Reverse Engineering",
+  "platform": "Windows",
+  "tools": "Python, OpenSSL, Electron ASAR, Static Analysis",
+  "date": "January 01, 2027",
+  "readTime": "18 min read",
+  "hashType": "N/A",
+  "hashVal": "N/A",
+  "featured": true,
+  "navDropdown": "articles",
+  "navTitle": "Claude Desktop Umber Finch"
+}
