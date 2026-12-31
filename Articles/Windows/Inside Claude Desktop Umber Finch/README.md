@@ -38,7 +38,7 @@ This post statically inspects `claude-19-39161-7.msix` (333,061,466 bytes, SHA-2
 
 An MSIX installer is a ZIP archive carrying Windows package metadata. Reading `app/version`, `AppxManifest.xml`, and the certificates embedded in `AppxSignature.p7x` (after stripping the 4-byte prefix with `tail -c +5`) checks build identity and declared capabilities:
 
-```c
+```bash
 unzip -p claude-19-39161-7.msix app/version; echo
 unzip -p claude-19-39161-7.msix AppxManifest.xml | sed -n '15,28p;80,105p'
 unzip -p claude-19-39161-7.msix AppxSignature.p7x | tail -c +5 | openssl pkcs7 -inform DER -print_certs -noout -text | grep -E "Subject:|Not Before:|Not After :"
@@ -66,7 +66,7 @@ unzip -p claude-19-39161-7.msix AppxSignature.p7x | tail -c +5 | openssl pkcs7 -
 
 Next, list the archive totals and inspect the main binaries and archives inside `app/` alongside the manifest extension lines:
 
-```c
+```bash
 unzip -l claude-19-39161-7.msix | tail -n 5
 unzip -l claude-19-39161-7.msix | grep -v 'Square.*Logo' | grep -E 'app/(claude\.exe|resources/(app\.asar|ion-dist\.asar|smol-bin|cowork-svc)|resources/app\.asar\.unpacked/node_modules/%40ant)'
 unzip -p claude-19-39161-7.msix AppxManifest.xml | sed -n '124,132p;180,196p'
@@ -100,7 +100,7 @@ The printed `AppxManifest.xml` lines also register the `claude` URI protocol, th
 
 instead of extracting the entire 840 MB package, we pull out `app/resources/app.asar` to inspect the packaged application files first, and hash it immediately so every file extracted from it ties back to a fixed byte image.
 
-```c
+```bash
 mkdir -p ./re_claude
 unzip -o -j claude-19-39161-7.msix app/resources/app.asar -d ./re_claude
 stat -f "%z bytes (%N)" ./re_claude/app.asar
@@ -115,7 +115,7 @@ The extracted byte count (`144,137,692`) matches the uncompressed size recorded 
 
 an ASAR archive stores a 16-byte little-endian header (`<4I`) holding the header size and JSON index length, followed by a UTF-8 JSON file tree and concatenated file bytes starting at `8 + header_size`. Parsing it directly with Python avoids installing third-party npm packages, exposes the exact header offsets and embedded per-file SHA-256 metadata, and lets us check whether any path contains `"umber"` while unpacking only files outside `node_modules/` (skipping entries flagged `unpacked`, which sit in `app.asar.unpacked/` inside the MSIX). Reading `package.json` and `.vite/build/build-stamp.json` right after unpacking confirms the app name, entrypoint, and build commit timestamp.
 
-```c
+```bash
 python3 -c '
 import struct, json, os
 asar_path = "./re_claude/app.asar"
@@ -150,7 +150,7 @@ echo
 
 Output of the parser:
 
-```c
+```text
 header_size=759404, json_len=759395, base_offset=759412, total_entries=2811, non_node_modules=2764
 MATCH: resources/umber-finch.bin {'size': 191337, 'offset': '143186943', 'integrity': {'algorithm': 'SHA256', 'hash': '141b6234bb2e3268fba32ae5892e7c3b7ad53dddcb2d2e624c09720002818429', 'blockSize': 4194304, 'blocks': ['141b6234bb2e3268fba32ae5892e7c3b7ad53dddcb2d2e624c09720002818429']}}
 ```
@@ -173,7 +173,7 @@ The extracted `package.json` reports:
 
 `.vite/build/build-stamp.json` contains:
 
-```c
+```json
 {"commitHash":"8886f361d995f1da5d3c7526d77094a0002371a4","commitTimestamp":"2026-12-21T05:19:23.000Z"}
 ```
 
@@ -183,7 +183,7 @@ The ASAR header explicitly indexes `resources/umber-finch.bin` at relative offse
 
 comparing the extracted `resources/umber-finch.bin` byte count and SHA-256 against the ASAR header from earlier step confirms our manual extractor copied the file cleanly with zero truncation or offset error. Running `file` and `xxd -l 64` checks whether the file starts with a recognizable format header (such as PE, ZIP, JSON, or ASCII) before treating it as raw binary data. Checking for `.map` files tells us whether original unminified sourcemaps were shipped, and `grep` maps every JavaScript file under `.vite/build/` that mentions `umber-finch` (across hyphen, underscore, and camelCase spellings) so we only read the relevant bundles next.
 
-```c
+```bash
 stat -f "%z bytes (%N)" ./re_claude/app_extracted/resources/umber-finch.bin
 file ./re_claude/app_extracted/resources/umber-finch.bin
 shasum -a 256 ./re_claude/app_extracted/resources/umber-finch.bin
@@ -210,7 +210,7 @@ On-disk hash verification and 64-byte header of `resources/umber-finch.bin`, sou
 
 before reading minified code, we record the exact byte size and SHA-256 hash of each of the three JavaScript files matched in the above step . Because `index.chunk-dzc5rffs.js` is over 9 MB on disk, dumping the whole file is impractical; printing a short window around every `umber-finch` match exposes how the main bundle registers the service and decides when to load the smaller `9,444`-byte `index.chunk-c1etllcm.js` chunk.
 
-```c
+```bash
 stat -f "%z bytes (%N)" \
   ./re_claude/app_extracted/.vite/build/index.chunk-dzc5rffs.js \
   ./re_claude/app_extracted/.vite/build/index.chunk-c1etllcm.js \
@@ -243,7 +243,7 @@ Four matches appear inside `index.chunk-dzc5rffs.js`:
 - Offset `4856549..4856560`: constructs `EDo=new jK({name:"umber-finch",serviceName:"Claude Desktop Umber Finch",qos:IH,rpcTimeoutMs:3e4,quietStdio:!0})`.
 - Offsets `8736137..8736148` and `8736237..8736247` (both inside `Wku(e,t)`):
 
-```jsx
+```javascript
 var Uku=3e4;function Wku(e,t){let n=n=>{let r=n?"grant":t?"sign_in":"launch";Y("4002574122")&&zb("umber-finch",(()=>Promise.resolve().then((()=>require("./index.chunk-c1etllcm.js"))).then((t=>t.sendUmberFinch(e,r,n)))))};setTimeout((()=>n()),Uku).unref(),Mhn(e,n),zb("skerry-burdock-call-off",(()=>Promise.resolve().then((()=>require("./index.chunk-dybutrv9.js"))).then((t=>t.noteSkerryBurdockAccountBack(e)))))}
 ```
 
@@ -262,7 +262,7 @@ File hashes of the three matched `.vite/build/` bundles plus the `EDo` service d
 
 minified helper names like `Y`, `Mhn`, and `Wku` prove nothing on their own. Looking up their definitions inside `index.chunk-dzc5rffs.js` verifies how `Wku` gets called, what `Y("4002574122")` checks, and how `Mhn` invokes the callback later. At the same time, writing a line-broken copy of the single-line `index.chunk-c1etllcm.js` file (`./re_claude/c1etllcm.pretty.js`) makes the entire module readable for inspection.
 
-```c
+```bash
 python3 -c '
 p = "./re_claude/app_extracted/.vite/build/index.chunk-dzc5rffs.js"
 t = open(p, "r", encoding="utf-8", errors="replace").read()
@@ -307,7 +307,7 @@ Definitions of gate function `Y`, batching helper `Mhn`/`Nhn`, and `Yku.afterSig
 
 public reporting and Reddit threads mix confirmed claims with speculation about what Claude Desktop reads. Printing lines 40 to 118 of `./re_claude/c1etllcm.pretty.js` shows the exact checks written in plaintext JavaScript inside this build, including how the `input-event` listener works and what notice string is embedded in the code.
 
-```c
+```bash
 nl -ba ./re_claude/c1etllcm.pretty.js | sed -n '40,118p'
 ```
 
@@ -350,7 +350,7 @@ Lines 112 to 118 define constants `C = 3009`, `j = 16`, `M = 864e5` (`86,400,000
 
 In `heavyWorkWorker.js`, the two inspected functions show how `umber-finch.bin` is locked:
 
-```jsx
+```javascript
 // offset 624903
 function Jde(e,t){try{let n=(0,s.createDecipheriv)("aes-256-gcm",t,e.subarray(0,12),{authTagLength:16}).setAuthTag(e.subarray(-16));return Buffer.concat([n.update(e.subarray(12,-16)),n.final()])}catch{return}}
 async function Yde(e,t){let n;for(let r=0;!n&&r<e.length;){let i=r+4+e.readUInt32BE(r);n=Jd...
@@ -365,7 +365,7 @@ async function uB(e){let t=Buffer.from(e.grant,"base64url"),n=t.subarray(0,32),r
 
 `umber-finch.bin` cannot be opened in a disassembler because it is encrypted with a server-supplied AES-256-GCM key. However, the JavaScript layer calls into `claude-native-binding.node` for `umberFinchAsk`, `umberFinchNow`, `umberFinchStep`, `hardwareKeyGetOrCreate`, `hardwareKeySign`, `readRegistryValues`, `isWindowsTokenElevated`, and `cuIsRemoteSession`. Extracting and hashing that addon lets us verify whether it is an unencrypted Windows PE DLL, inspect its sections and import table, and locate its `.rdata` strings without disassembling the whole binary.
 
-```c
+```bash
 unzip -o -j claude-19-39161-7.msix 'app/resources/app.asar.unpacked/node_modules/%40ant/claude-native/claude-native-binding.node' -d ./re_claude
 stat -f "%z bytes (%N)" ./re_claude/claude-native-binding.node
 file ./re_claude/claude-native-binding.node

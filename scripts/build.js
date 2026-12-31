@@ -43,7 +43,7 @@ function getAssetHash(relPath) {
 const SITE_URL = 'https://lynk4.github.io/mare';
 const REPORT_CSS_VERSION = getAssetHash('assets/css/report.css');
 const PORTAL_CSS_VERSION = getAssetHash('assets/css/portal.css');
-const BUILD_GENERATOR_VERSION = `v2.12-articles-clean-cmdk-${REPORT_CSS_VERSION}`;
+const BUILD_GENERATOR_VERSION = `v2.13-codeblock-cli-fix-${REPORT_CSS_VERSION}`;
 
 function toIsoDate(dateStr) {
   const fallbackNow = new Date();
@@ -317,7 +317,7 @@ function formatCodeBlockHeader(declared, codeText) {
 
   // 2. Terminal Prompts or CLI Tool Invocations
   const isCliPrompt = /^(?:[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+.*?[%#\$>]|┌──\(|PS\s+[A-Z]:\\|[A-Z]:\\[^\n>]*>|\$\s+|#\s+|>\s*)/.test(firstLine);
-  const isCliCmd = /^(?:go\s+|python3?\s+-[cm]|codesign\s+|otool\s+|objdump\s+|strings\s+|nm\s+|xxd\s+|hexdump\s+|curl\s+|wget\s+|sudo\s+|chmod\s+|file\s+|grep\s+|find\s+|cat\s+|sysctl\s+|volatility\s+|gcc\s+|g\+\+\s+|make\s+|npm\s+|git\s+|upx\s+|xattr\s+)/.test(firstLine);
+  const isCliCmd = /^(?:go\s+|python3?\s+-[cm]|codesign\s+|otool\s+|objdump\s+|strings\s+|nm\s+|xxd\s+|hexdump\s+|curl\s+|wget\s+|sudo\s+|chmod\s+|file\s+|grep\s+|find\s+|cat\s+|sysctl\s+|volatility\s+|gcc\s+|g\+\+\s+|make\s+|npm\s+|git\s+|upx\s+|xattr\s+|unzip\s+|stat\s+|shasum\s+|mkdir\s+|nl\s+|sed\s+|echo\s+|head\s+|tail\s+|wc\s+)/.test(firstLine);
   if (isCliCmd || (isCliPrompt && !isAsmDisasm)) {
     return 'TERMINAL / COMMAND';
   }
